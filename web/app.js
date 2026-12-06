@@ -74,6 +74,25 @@ if(mode==='admin'){
  $('rehearsal').onchange=async()=>{if(external()){extPos=extTime();extPlaying=false}video.pause();await queue;try{await api('control',json('POST',{film:null,position:0,playing:false}));rehearsal=$('rehearsal').checked;combined=false;preview.pause();say('projectionStatus',rehearsal?'Ensaio local ativo.':'Modo público ativo.');if(!rehearsal)send(true)}catch(e){$('rehearsal').checked=rehearsal;say('projectionStatus',e.message)}};
  $('syncPreview').onclick=()=>{if(!selected||!rehearsal){say('projectionStatus','Ative o ensaio local primeiro.');return}combined=true;preview.hidden=false;preview.currentTime=video.currentTime;preview.play().catch(()=>{});video.play().catch(()=>{});};
  for(const ev of ['pause','ended'])video.addEventListener(ev,()=>{if(combined)preview.pause()});video.addEventListener('seeked',()=>{if(combined)preview.currentTime=video.currentTime});video.addEventListener('timeupdate',()=>{if(combined&&!video.paused){if(Math.abs(preview.currentTime-video.currentTime)>.35)preview.currentTime=video.currentTime;if(preview.paused)preview.play().catch(()=>{})}});
+
+ // External projection: operator-controlled cue, fine adjustment and compact operation.
+ const extPanel=$('externalControls');
+ const cue=document.createElement('p');cue.setAttribute('role','status');cue.textContent='Selecione um curta e inicie junto com o telão.';
+ const controls=document.createElement('div');controls.setAttribute('role','group');controls.setAttribute('aria-label','Ajuste fino da audiodescrição');
+ for(const delta of [-1,-.5,-.1,.1,.5,1]){
+   const b=document.createElement('button');b.type='button';b.textContent=(delta>0?'+':'')+delta.toLocaleString('pt-BR')+' s';
+   b.setAttribute('aria-label',(delta>0?'Adiantar ':'Atrasar ')+Math.abs(delta).toLocaleString('pt-BR')+' segundos');
+   b.onclick=()=>{if(!external())return;extPos=Math.max(0,Math.min(selected.audioDuration||86400,extTime()+delta));extStart=performance.now();$('externalPosition').value=extPos.toFixed(1);cue.textContent='Posição ajustada para '+extPos.toFixed(1)+' segundos.';send(true)};controls.append(b);
+ }
+ extPanel.append(cue,controls);
+ $('externalPlay').textContent='Iniciar audiodescrição junto ao telão';
+ $('externalPause').textContent='Pausar audiodescrição';
+ const quick=document.createElement('button');quick.type='button';quick.textContent='Modo operação da mostra';quick.setAttribute('aria-pressed','false');
+ const dialog=document.createElement('dialog');dialog.setAttribute('aria-label','Operação da mostra');const heading=document.createElement('h2');heading.textContent='Projeção externa';const close=document.createElement('button');close.type='button';close.textContent='Voltar ao painel';const spot=document.createComment('external-controls-location');extPanel.before(spot);const nextProxy=document.createElement('button');nextProxy.type='button';nextProxy.textContent='Preparar próximo curta';nextProxy.onclick=()=>{$('nextFilm').click()};const status=document.createElement('p');status.setAttribute('role','status');dialog.append(heading,close,status,nextProxy);document.body.append(dialog);extPanel.before(quick);
+ quick.onclick=()=>{if(!external())return;dialog.insertBefore(extPanel,nextProxy);dialog.showModal();quick.setAttribute('aria-pressed','true');$('externalPlay').focus()};
+ close.onclick=()=>dialog.close();dialog.addEventListener('close',()=>{spot.after(extPanel);quick.setAttribute('aria-pressed','false');quick.focus()});
+ document.addEventListener('keydown',e=>{if(!dialog.open||!external()||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.code!=='Space'||e.target.closest('input,textarea,select,button,a,[contenteditable]'))return;e.preventDefault();(extPlaying?$('externalPause'):$('externalPlay')).click()});
+ setInterval(()=>{quick.hidden=!external();if(dialog.open&&!external()){dialog.close();return}if(external()){const msg=selected.title+' — '+(extPlaying?'Em reprodução':'Aguardando ou pausado');if(status.textContent!==msg)status.textContent=msg;if(dialog.open){const metrics=$('metrics').textContent;status.title=metrics;}}},500);
  $('nextFilm').onclick=()=>{const i=program.findIndex(f=>f.id===selected?.id);const next=program.findIndex((f,j)=>j>i&&ready(f));if(next<0){say('projectionStatus','Fim da programação.');return} $('filmList').children[next].querySelector('button').click();};
  setInterval(async()=>{try{const m=await api('metrics',{headers:adminHeaders()});$('metricConnected').textContent=m.connected;$('metricReady').textContent=m.ready;$('metricDrift').textContent=m.meanDrift===null?'—':m.meanDrift+' s';$('metricOut').textContent=m.outOfSync;say('metrics',`${m.connected} conectados · ${m.ready} com áudio preparado · desvio médio ${m.meanDrift===null?'—':m.meanDrift+' s'} · ${m.outOfSync} acima de 350 ms`)}catch(e){say('metrics',e.message)}},3000); 
  $('finish').onclick=async()=>{extPlaying=false;$('externalControls').hidden=true;video.pause();preview.pause();version++;selected=null;await queue;try{await api('control',json('POST',{film:null,position:0,playing:false,ended:true}));video.removeAttribute('src');video.load();say('projectionStatus','Sessão encerrada.')}catch(e){say('projectionStatus',e.message)}};refresh().catch(e=>say('uploadStatus',e.message));
@@ -127,7 +146,11 @@ if(mode==='visitor'){
 
    const index = s.films.findIndex(film => film.id === s.film);
    const film = s.films[index], next = s.films[index + 1];
-   nextPreload = next?.audio || null;
+   const upcoming = next?.audio || null;
+   if(upcoming !== nextPreload){
+     nextPreload=upcoming;
+     if(enabled && upcoming && !navigator.connection?.saveData){preload.src=upcoming;preload.load();}
+   }
    let notice = 'Aguardando o início da mostra.';
    if (s.ended) notice = 'A mostra audiovisual foi encerrada.';
    else if (film) {
