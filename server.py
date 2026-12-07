@@ -78,6 +78,24 @@ ADMIN_COOKIE='sonora_admin'
 ADMIN_TTL=8*60*60
 PASSWORD_FILE=DATA/'admin-password.json'
 PASSWORD_ROUNDS=600000
+def restore_runtime(name,path):
+    if PERSISTENCE is None: return
+    value=PERSISTENCE.read_runtime(name)
+    if value is None:
+        if path.is_file():
+            PERSISTENCE.write_runtime(name,json.loads(path.read_text(encoding='utf-8')))
+        return
+    tmp=path.with_suffix('.restore.tmp')
+    fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+    with os.fdopen(fd,'w',encoding='utf-8') as f: json.dump(value,f)
+    tmp.replace(path)
+
+def save_runtime(name,value):
+    if PERSISTENCE is not None:
+        try: PERSISTENCE.write_runtime(name,value)
+        except PersistenceError: raise HTTPException(503,'Não foi possível salvar permanentemente. Tente novamente.')
+
+restore_runtime('admin_password',PASSWORD_FILE)
 # The deployment owner can reset an outdated internal credential by changing the recovery revision.
 def active_password_record():
     if not PASSWORD_FILE.exists(): return False
@@ -98,10 +116,12 @@ def verify_password(password):
 def store_password(password):
     salt=secrets.token_bytes(32)
     digest=hashlib.pbkdf2_hmac('sha256',password.encode(),salt,PASSWORD_ROUNDS)
+    record={'salt':salt.hex(),'hash':digest.hex(),'recovery_revision':RECOVERY_REVISION}
+    save_runtime('admin_password',record)
     tmp=PASSWORD_FILE.with_suffix('.tmp')
     fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
     with os.fdopen(fd,'w',encoding='utf-8') as f:
-        json.dump({'salt':salt.hex(),'hash':digest.hex(),'recovery_revision':RECOVERY_REVISION},f);f.flush();os.fsync(f.fileno())
+        json.dump(record,f);f.flush();os.fsync(f.fileno())
     os.replace(tmp,PASSWORD_FILE)
 admin_sessions={}
 login_attempts={}
@@ -422,6 +442,7 @@ def test_tone():
 
 # Anonymous aggregate feedback, backward compatible with version 4.5.
 FEEDBACK_FILE=DATA/'feedback.json'
+restore_runtime('feedback',FEEDBACK_FILE)
 FEEDBACK_CATEGORIES=('none','navigation','voice','sync','connection','audio','other')
 FEEDBACK_CRITERIA=('navigation','accessibility','audio','sync','connection','iris')
 FEEDBACK_AUTONOMY=('alone','some','no','na')
@@ -474,6 +495,7 @@ async def submit_feedback(req:Request):
         d['ratings'][str(rating)]+=1;d['categories'][category]+=1
         for k,v in criteria.items(): d['criteria'][k][str(v)]+=1
         d['autonomy'][autonomy]+=1;d['returnIntent'][intent]+=1
+        save_runtime('feedback',d)
         tmp=FEEDBACK_FILE.with_suffix('.tmp')
         tmp.write_text(json.dumps(d),encoding='utf-8');tmp.replace(FEEDBACK_FILE)
         feedback_recent[ip]=now
