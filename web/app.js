@@ -21,6 +21,7 @@ const headerSettings=$('headerSettings');const headerSummary=headerSettings.quer
 if(mode==='visitor'){$('visitorNav').hidden=false;$('openSettings').onclick=()=>{const s=document.querySelector('.settings');s.open=true;s.querySelector('summary').focus();s.scrollIntoView({block:'nearest'})}}
 function say(id,t){if($(id).textContent!==t){$(id).textContent=t;document.dispatchEvent(new CustomEvent('sonora:status',{detail:{id,text:t}}))}}
 async function api(path,options={}){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(), options.method==='PUT'?120000:8000);let r;try{r=await fetch('/api/'+path,{cache:'no-store',...options,signal:controller.signal})}finally{clearTimeout(timer)};if(!r.ok){if(mode==='admin'&&r.status===403){location.replace('/admin');throw Error('Sessão administrativa expirada.')}let msg;try{msg=(await r.json()).detail}catch{}throw Error(msg||`Erro ${r.status}`)}return r.json()}
+const versionedAudio=f=>f?.audio?(f.audioObject?f.audio+'?v='+encodeURIComponent(f.audioObject):f.audio):'';
 const adminHeaders=()=>({'x-sonora-admin':'1'});
 const json=(method,body)=>({method,headers:{...adminHeaders(),'Content-Type':'application/json'},body:JSON.stringify(body)});
 for(const button of document.querySelectorAll('[data-password-target]')){
@@ -149,7 +150,7 @@ if(mode==='visitor'){
 
    const index = s.films.findIndex(film => film.id === s.film);
    const film = s.films[index], next = s.films[index + 1];
-   const upcoming = next?.audio || null;
+   const upcoming = versionedAudio(next)||null;
    if(upcoming !== nextPreload){
      nextPreload=upcoming;
      preload.pause();preload.removeAttribute('src');preload.load();
@@ -167,7 +168,7 @@ if(mode==='visitor'){
    say('connection','Conectado à sessão');
    say('filmTitle', s.ended ? 'Mostra encerrada' : film?.title || 'Aguardando o próximo curta');
 
-   const nextSource = film?.audio || '';
+   const nextSource = versionedAudio(film);
    const sourceChanged = current !== (film?.id ?? null) || source !== nextSource;
    if (sourceChanged) {
      audio.pause();
@@ -545,8 +546,8 @@ if(mode==='visitor'){
   document.addEventListener('sonora:session',e=>offerFeedback(e.detail));
   api('state').then(offerFeedback).catch(()=>{});
   $('feedbackForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');if(feedbackSubmitted)return;b.disabled=true;try{const criteria={};for(const el of e.target.querySelectorAll('[data-feedback-criterion]'))if(el.value)criteria[el.dataset.feedbackCriterion]=Number(el.value);await api('feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rating:Number($('feedbackRating').value),category:$('feedbackCategory').value,criteria,autonomy:$('feedbackAutonomy').value,returnIntent:$('feedbackReturn').value})});feedbackSubmitted=true;invite.hidden=true;say('feedbackStatus','Obrigado. Sua avaliação foi registrada e será incluída no relatório da organização.');e.target.hidden=true}catch(err){say('feedbackStatus',err.message)}finally{b.disabled=false}};
-  $('cacheProgramAudio').onclick=async()=>{const b=$('cacheProgramAudio');if(!('caches' in window)||!navigator.serviceWorker?.controller){say('preloadStatus','Preparação local indisponível. Reabra a sessão em um navegador compatível com HTTPS.');return}if(!confirm('Baixar os áudios da programação? Isso pode consumir dados móveis e espaço.'))return;b.disabled=true;try{const data=await api('state'),cache=await caches.open('sonora-audio-45'),urls=data.films.map(f=>f.audio).filter(u=>typeof u==='string'&&/^\/media\/[a-f0-9]{16}-audio\.mp3$/.test(u));let n=0;for(const u of urls){const response=await fetch(u,{cache:'no-store'});if(!response.ok||response.status!==200)throw Error('Falha ao baixar um dos áudios.');await cache.put(u,response);n++;say('preloadStatus',n+' de '+urls.length+' áudios preparados.')}say('preloadStatus',urls.length?n+' áudios preparados neste navegador. Mantenha a conexão para sincronizar.':'Nenhum áudio cadastrado.')}catch(err){say('preloadStatus',err.message+' Verifique a conexão e o espaço disponível.')}finally{b.disabled=false}};
-  $('clearProgramAudio').onclick=async()=>{try{await caches.delete('sonora-audio-45');say('preloadStatus','Áudios locais removidos.')}catch{say('preloadStatus','Não foi possível limpar os arquivos locais.')}};
+  $('cacheProgramAudio').onclick=async()=>{const b=$('cacheProgramAudio');if(!('caches' in window)||!navigator.serviceWorker?.controller){say('preloadStatus','Preparação local indisponível. Reabra a sessão em um navegador compatível com HTTPS.');return}if(!confirm('Baixar os áudios da programação? Isso pode consumir dados móveis e espaço.'))return;b.disabled=true;try{const data=await api('state'),cache=await caches.open('sonora-audio-46'),urls=data.films.map(versionedAudio).filter(u=>/^\/media\/[a-f0-9]{16}-audio\.mp3\?v=/.test(u));let n=0;for(const u of urls){const response=await fetch(u,{cache:'no-store'});if(!response.ok||response.status!==200)throw Error('Falha ao baixar um dos áudios.');await cache.put(u,response);n++;say('preloadStatus',n+' de '+urls.length+' áudios preparados.')}say('preloadStatus',urls.length?n+' áudios preparados neste navegador. Mantenha a conexão para sincronizar.':'Nenhum áudio cadastrado.')}catch(err){say('preloadStatus',err.message+' Verifique a conexão e o espaço disponível.')}finally{b.disabled=false}};
+  $('clearProgramAudio').onclick=async()=>{try{await caches.delete('sonora-audio-45');await caches.delete('sonora-audio-46');say('preloadStatus','Áudios locais removidos.')}catch{say('preloadStatus','Não foi possível limpar os arquivos locais.')}};
  }
  if(mode==='admin'){
   let reportData=null;
