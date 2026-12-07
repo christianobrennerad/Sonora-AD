@@ -227,3 +227,24 @@ def test_rename_film_preserves_media_and_order():
         assert c.patch('/api/films/0000000000000000/title',headers=h,json={'title':'X'}).status_code==404
     finally:
         c.delete(f'/api/films/{fid}',headers=h)
+
+
+def test_film_introduction_edit():
+    f=c.post('/api/films',headers=h,json={'title':'Introducao teste','mode':'external'}).json()
+    fid=f['id']; path=f'/api/films/{fid}/introduction'
+    try:
+        assert c.put(f'/api/films/{fid}/audio',headers=h,content=b'test-media').status_code==200
+        original=next(x for x in snapshot()['films'] if x['id']==fid)
+        assert c.patch(path,json={'synopsis':'Teste'}).status_code==403
+        for invalid in ({},{'synopsis':None},{'theme':'x'*301},{'credits':'x'}):
+            assert c.patch(path,headers=h,json=invalid).status_code==400
+        intro={'synopsis':'Sinopse teste','team':'Equipe teste','advisors':'Orientacao teste'}
+        response=c.patch(path,headers=h,json=intro)
+        assert response.status_code==200
+        assert response.json()==dict(original,introduction=intro)
+        assert c.patch(path,headers=h,json={'theme':'Tema'}).status_code==200
+        actual=next(x for x in c.get('/api/state').json()['films'] if x['id']==fid)
+        assert actual==dict(original,introduction=dict(intro,theme='Tema'))
+        assert c.get(original['audio']).content==b'test-media'
+    finally:
+        c.delete(f'/api/films/{fid}',headers=h)
