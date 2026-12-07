@@ -168,6 +168,11 @@ if(mode==='visitor'){
    say('connection','Conectado à sessão');
    say('filmTitle', s.ended ? 'Mostra encerrada' : film?.title || 'Aguardando o próximo curta');
 
+   const intro=$('filmIntroduction');
+   const info=film?.introduction;
+   intro.hidden=!info||s.playing||s.ended;
+   const introText=info?['Título: '+film.title,info.synopsis,'Temática: '+info.theme,'Equipe de elaboração: '+info.team,'Equipe de orientação: '+info.advisors].filter(Boolean).join('\n'):'';
+   say('filmIntroductionText',introText);
    const nextSource = versionedAudio(film);
    const sourceChanged = current !== (film?.id ?? null) || source !== nextSource;
    if (sourceChanged) {
@@ -259,7 +264,7 @@ if(mode==='visitor'){
  renderSR();
  srButton.onclick=()=>{screenReader=!screenReader;writePref('cine-screen-reader',screenReader?'1':'0');if(screenReader){speakControls=false;stop('Modo leitor de tela ativado.');controlUtterance=null}else{speakControls=readPref('cine-speak-controls')!=='0'}renderSR();$('controlVoiceStatus').textContent=screenReader?'Modo leitor de tela ativado. Voz dos botões desativada.':'Modo leitor de tela desativado.'};
  voiceButton.addEventListener('click',()=>{speakControls=!speakControls;writePref('cine-speak-controls',speakControls?'1':'0');renderVoice();if(!speakControls&&controlUtterance){synth.cancel();controlUtterance=null}if(!supported)$('controlVoiceStatus').textContent='Voz indisponível neste navegador. Utilize um leitor de tela.'});
- const readingActions=new Set(['irisRetryVoice','irisShortcut','irisStartMic','irisStartText','irisStartWelcome','irisStartAccess','irisAccessMenu','irisAudioMenu','irisToolsBack','irisOpen','irisStop','irisHelp','irisHuman','irisDescriptionPlay','irisWelcomePlay','irisVoiceTest','irisSpeak','irisMic','irisSend','readEventProgram','adminLogout','tutorial','sessionInfo','headphoneTest','stopTest','readPage','readProgram','readMetrics','readNav','readerRepeat','readerPause','readerStop']);
+ const readingActions=new Set(['readFilmIntroduction','irisRetryVoice','irisShortcut','irisStartMic','irisStartText','irisStartWelcome','irisStartAccess','irisAccessMenu','irisAudioMenu','irisToolsBack','irisOpen','irisStop','irisHelp','irisHuman','irisDescriptionPlay','irisWelcomePlay','irisVoiceTest','irisSpeak','irisMic','irisSend','readEventProgram','adminLogout','tutorial','sessionInfo','headphoneTest','stopTest','readPage','readProgram','readMetrics','readNav','readerRepeat','readerPause','readerStop']);
  document.addEventListener('click',e=>{
    const el=e.target instanceof Element?e.target.closest('button,a[href],summary,input[type=radio],input[type=checkbox]'):null;
    if(!el||el.disabled||el.closest('[hidden]')||!speakControls||!supported)return;
@@ -292,6 +297,7 @@ if(mode==='visitor'){
  function visible(el){return !el.closest('[hidden],[aria-hidden="true"]')&&el.getClientRects().length>0}
  function parts(root){return Array.from(root.querySelectorAll('h1,h2,h3,p,li,label,summary,dt,dd,.film strong')).filter(el=>visible(el)&&!el.closest('.reader-panel')&&!el.querySelector('input[type=password]')).map(el=>el.textContent.trim()).filter(Boolean)}
  function content(scope){
+   if(scope==='irisFilmIntroduction')return [$('filmIntroductionText').textContent];
    if(scope==='irisDescription')return [$('irisOfficialDescription').textContent];
    if(scope==='irisWelcome')return [$('irisWelcome').textContent,'Você pode fazer uma pergunta por voz ou texto, ou escolher uma das opções de acessibilidade.'];
    if(scope==='irisVoiceTest')return ['Olá! Que bom ter você aqui. Eu sou a Iris. Estou aqui para ajudar você a aproveitar a mostra.'];
@@ -332,7 +338,7 @@ if(mode==='visitor'){
    try{if(synth.paused)synth.resume();watchdog(7000);synth.speak(u);if(isIris)monitorIris(token)}catch{stop('Não foi possível iniciar a leitura.')}
  }
  function start(scope){if(microphoneActive){say('irisWelcomeStatus','Finalize o microfone antes de ouvir a Iris.');return;}panel.hidden=false;lastScope=scope;if(screenReader){status.textContent='Modo leitor de tela ativo. Desative esse modo no menu Acessibilidade para ouvir a voz sintetizada.';if(scope.startsWith('iris'))say('irisWelcomeStatus',status.textContent);return}if(!supported){status.textContent='Leitura por voz indisponível neste navegador. Utilize VoiceOver, TalkBack ou outro leitor de tela.';if(scope.startsWith('iris'))say('irisWelcomeStatus',status.textContent);return}voiceNotice();if(filmAudible()||sessionPlaying){stop('A audiodescrição do filme está em reprodução. Desative ou aguarde o áudio para ouvir as informações.');return}stop();chunks=[scope.startsWith('iris')?'':scope==='program'?'Ouvir programação.':scope==='metrics'?'Ouvir indicadores.':scope==='tutorial'?'Ouvir tutorial.':scope==='session'?'Ouvir situação da sessão.':'Ouvir informações do site.',...content(scope)].filter(Boolean);const seen=new Set();chunks=chunks.filter(t=>{const key=t.trim().replace(/\s+/g,' ').toLocaleLowerCase('pt-BR');if(seen.has(key))return false;seen.add(key);return true}).flatMap(splitSpeech);index=0;running=true;pause.disabled=false;status.textContent='Lendo informações em português.';const token=generation;next(token)}
- if($('irisDescriptionPlay'))$('irisDescriptionPlay').onclick=()=>start('irisDescription');if($('irisWelcomePlay'))$('irisWelcomePlay').onclick=()=>start('irisWelcome');if($('irisSpeak'))$('irisSpeak').onclick=()=>start('iris');if($('irisRetryVoice'))$('irisRetryVoice').onclick=()=>start(lastScope.startsWith('iris')?lastScope:'irisWelcome');if($('irisVoiceTest')){$('irisVoiceTest').onclick=()=>{voiceNotice();start('irisVoiceTest')};}if($('readEventProgram'))$('readEventProgram').onclick=()=>start('eventProgram');$('tutorial').onclick=()=>start('tutorial');$('sessionInfo').onclick=()=>start('session');$('readPage').onclick=()=>start('page');$('readProgram').onclick=()=>start('program');if($('readMetrics'))$('readMetrics').onclick=()=>start('metrics');$('readNav').onclick=()=>start('page');
+ if($('readFilmIntroduction'))$('readFilmIntroduction').onclick=()=>start('irisFilmIntroduction');if($('irisDescriptionPlay'))$('irisDescriptionPlay').onclick=()=>start('irisDescription');if($('irisWelcomePlay'))$('irisWelcomePlay').onclick=()=>start('irisWelcome');if($('irisSpeak'))$('irisSpeak').onclick=()=>start('iris');if($('irisRetryVoice'))$('irisRetryVoice').onclick=()=>start(lastScope.startsWith('iris')?lastScope:'irisWelcome');if($('irisVoiceTest')){$('irisVoiceTest').onclick=()=>{voiceNotice();start('irisVoiceTest')};}if($('readEventProgram'))$('readEventProgram').onclick=()=>start('eventProgram');$('tutorial').onclick=()=>start('tutorial');$('sessionInfo').onclick=()=>start('session');$('readPage').onclick=()=>start('page');$('readProgram').onclick=()=>start('program');if($('readMetrics'))$('readMetrics').onclick=()=>start('metrics');$('readNav').onclick=()=>start('page');
  pause.onclick=()=>{if(!running||!supported)return;if(paused){paused=false;if(utterance)synth.resume();else next(generation);if(lastScope.startsWith('iris'))irisSpeaking(true);pause.textContent='Pausar leitura';status.textContent='Leitura retomada.'}else{paused=true;clearTimeout(speechWatchdog);clearTimeout(speechTimer);if(utterance)synth.pause();irisSpeaking(false);pause.textContent='Retomar leitura';status.textContent='Leitura pausada.'}};
  $('readerStop').onclick=()=>stop('Leitura interrompida.');repeat.onclick=()=>start(lastScope);
  $('readerRate').onchange=()=>{if(running)start(lastScope)};
