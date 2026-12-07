@@ -43,6 +43,118 @@ O projeto está em desenvolvimento e validação acadêmica. A utilização em e
 | Avaliação | Questionário voluntário e anônimo, indicadores agregados, relatório administrativo, exportações CSV e JSON e impressão/PDF pelo navegador. |
 | Resiliência | WebSocket, contingência HTTP, reconexão progressiva, descarte de estados antigos durante conexão, tratamento de falhas de mídia e cache estático versionado. |
 
+## Área do visitante — telas e funcionalidades
+
+A [sessão de audiodescrição](https://sonoraad-cinema.onrender.com/ouvir) pode ser acessada por QR Code ou link, sem cadastro ou instalação.
+
+| Tela / módulo | Funcionalidade |
+| --- | --- |
+| Página inicial | Entrada na sessão, informações sobre o projeto e acesso à Iris. |
+| Sessão | Estado da conexão, curta atual, ativação da AD e teste de fones. |
+| Apresentação do curta | Sinopse, temática, créditos e aviso de conteúdo, com leitura pela Iris quando disponível. |
+| Reprodução | Áudio sincronizado, tempo decorrido e duração, controlados pela sessão. |
+| Programa | Programa completo e ordem de exibição, em texto e leitura por voz. |
+| Acessibilidade | Tema claro/escuro/sistema, contraste, paletas, ampliação até 200%, espaçamento, modo simplificado, redução de movimento e preferências de voz. |
+| Iris | Diálogo acessível, perguntas por texto/voz conforme suporte, orientações e audiodescrição do avatar. |
+| Preparação | Teste de fones, diagnóstico, tutorial, tela ativa e preparação/cache de áudios. |
+| Sincronização | Volume quando suportado, ajuste fino de −3 a +3 segundos e nova sincronização. |
+| Avaliação | Questionário voluntário e anônimo sobre experiência, autonomia e dificuldades. |
+
+### Galeria de telas do visitante
+
+As capturas de demonstração são produzidas pelo [teste Playwright](tests/browser/visitor-documentation.spec.js) com conteúdo fictício em ambiente isolado. As imagens abaixo foram geradas em teste automatizado aprovado ([execução da galeria](https://github.com/christianobrennerad/Sonora-AD/actions/runs/47875825210)). Veja também as [capturas históricas reais da Iris e da acessibilidade](docs/evidencias/4.9.6/README.md).
+
+<!-- visitor-gallery-start -->
+
+#### Página inicial
+
+![Página inicial](docs/screenshots/visitor/01-home.png)
+
+[Abrir imagem original](docs/screenshots/visitor/01-home.png)
+
+
+#### Sessão em espera
+
+![Sessão em espera](docs/screenshots/visitor/02-sessao.png)
+
+[Abrir imagem original](docs/screenshots/visitor/02-sessao.png)
+
+
+#### Configurações de acessibilidade
+
+![Configurações de acessibilidade](docs/screenshots/visitor/03-acessibilidade.png)
+
+[Abrir imagem original](docs/screenshots/visitor/03-acessibilidade.png)
+
+
+#### Diálogo da Iris
+
+![Diálogo da Iris](docs/screenshots/visitor/04-iris.png)
+
+[Abrir imagem original](docs/screenshots/visitor/04-iris.png)
+
+
+#### Apresentação do curta
+
+![Apresentação do curta](docs/screenshots/visitor/05-apresentacao.png)
+
+[Abrir imagem original](docs/screenshots/visitor/05-apresentacao.png)
+
+
+#### Programa do evento
+
+![Programa do evento](docs/screenshots/visitor/06-programa.png)
+
+[Abrir imagem original](docs/screenshots/visitor/06-programa.png)
+
+
+#### Ajuda e preparação
+
+![Ajuda e preparação](docs/screenshots/visitor/07-preparacao.png)
+
+[Abrir imagem original](docs/screenshots/visitor/07-preparacao.png)
+
+
+#### Controles de áudio
+
+![Controles de áudio](docs/screenshots/visitor/08-sincronizacao.png)
+
+[Abrir imagem original](docs/screenshots/visitor/08-sincronizacao.png)
+
+
+#### Sessão em reprodução
+
+![Sessão em reprodução](docs/screenshots/visitor/09-reproducao.png)
+
+[Abrir imagem original](docs/screenshots/visitor/09-reproducao.png)
+
+
+#### Avaliação da experiência
+
+![Avaliação da experiência](docs/screenshots/visitor/10-avaliacao.png)
+
+[Abrir imagem original](docs/screenshots/visitor/10-avaliacao.png)
+
+
+<!-- visitor-gallery-end -->
+
+Para gerar a galeria: instale as dependências de desenvolvimento, Chromium e FFmpeg e execute `npx playwright test tests/browser/visitor-documentation.spec.js`. As capturas ficam em `artifacts/visitor-screens/`.
+
+### Jornada do visitante
+
+```mermaid
+flowchart TD
+ A[QR Code ou link] --> B[Conectar fones e testar áudio]
+ B --> C[Ativar audiodescrição]
+ C --> D[Consultar programa ou Iris]
+ D --> E[Ouvir apresentação do curta]
+ E --> F[Receber áudio sincronizado]
+ F --> G[Ajustar sincronização se necessário]
+ G --> H[Próximo curta ou avaliação final]
+```
+
+A ativação inicial exige interação do visitante. A reprodução de voz e o funcionamento em segundo plano variam por navegador; a AD tem prioridade sobre a Iris. A sincronização ao vivo requer conexão mesmo com os áudios previamente armazenados. A compatibilidade com tecnologias assistivas deve ser confirmada em dispositivos reais.
+
 ## Área administrativa — telas e funcionalidades
 
 A [central do organizador](https://sonoraad-cinema.onrender.com/admin) é restrita. A sessão de administração expira em oito horas. O visitante não precisa criar conta.
