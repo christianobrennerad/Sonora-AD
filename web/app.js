@@ -249,9 +249,12 @@ if(mode==='visitor'){
  }
  if(supported)synth.addEventListener?.('voiceschanged',voiceNotice);
  voiceNotice();
+ function spokenDurations(text){
+   return String(text).replace(/(?<![\d:])(\d{1,2}):([0-5]\d)(?![\d:])/g,(_,m,s)=>{const minutes=Number(m),seconds=Number(s);return minutes+' '+(minutes===1?'minuto':'minutos')+' e '+seconds+' '+(seconds===1?'segundo':'segundos')});
+ }
  function makeSpeech(text,scope,useDefault=false){
    const {voice}=voiceChoice();
-   const u=new SpeechSynthesisUtterance(text);u.lang=useDefault?'pt-BR':voice?.lang||'pt-BR';if(voice&&!useDefault)u.voice=voice;
+   const u=new SpeechSynthesisUtterance(spokenDurations(text));u.lang=useDefault?'pt-BR':voice?.lang||'pt-BR';if(voice&&!useDefault)u.voice=voice;
    const friendly=typeof scope==='string'&&scope.startsWith('iris');
    u.rate=friendly?(Number($('irisRate').value)||1)*.92:(Number($('readerRate').value)||1);
    u.pitch=friendly?1.08:1;u.volume=1;
@@ -323,7 +326,7 @@ if(mode==='visitor'){
  }
  function splitSpeech(text){
    // Small natural phrases avoid long-utterance limits on browser speech engines.
-   const sentences=String(text).match(/[^.!?;]+[.!?;]*|[.!?;]+/g)||[String(text)];
+   const sentences=spokenDurations(text).match(/[^.!?;]+[.!?;]*|[.!?;]+/g)||[String(text)];
    const out=[];let pending='';
    for(const sentence of sentences){for(const word of sentence.trim().split(/\s+/)){if(!word)continue;if(pending&&(pending.length+word.length+1>140)){out.push(pending);pending=''}pending+=(pending?' ':'')+word}if(pending&&/[.!?;]$/.test(pending)){out.push(pending);pending=''}}
    if(pending)out.push(pending);return out;
