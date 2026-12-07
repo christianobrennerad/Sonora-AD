@@ -287,8 +287,22 @@ async def control(req:Request):
         film=b.get('film'); pos=b.get('position'); playing=b.get('playing')
         if film is not None and not any(f['id']==film and f.get('audio') and (DATA/Path(f['audio']).name).is_file() and (f.get('mode')=='external' or (f.get('video') and (DATA/Path(f['video']).name).is_file())) for f in films): raise HTTPException(400,'Curta incompleto')
         if type(pos) not in (int,float) or not 0<=pos<=86400 or type(playing)!=bool: raise HTTPException(400,'Estado inválido')
+        if playing or film!=state['film'] or film is None: state['introductionCommand']=None
         state.update(film=film,position=pos,playing=playing and film is not None,updated=time.time(),revision=state['revision']+1,ended=film is None and b.get('ended') is True)
     return snapshot()
+@app.post('/api/control/introduction')
+async def present_introduction(req:Request):
+    auth(req); b=await body_object(req)
+    with LOCK:
+        film=next((f for f in films if f['id']==b.get('film')),None)
+        if not film or film['id']!=state['film'] or state['playing']:
+            raise HTTPException(409,'Selecione um curta e mantenha a exibição pausada.')
+        if not any(isinstance(v,str) and v.strip() for v in (film.get('introduction') or {}).values()):
+            raise HTTPException(400,'Cadastre as informações do curta primeiro.')
+        state['introductionCommand']={'id':secrets.token_hex(12),'film':film['id'],'issuedAt':time.time()}
+        state['revision']+=1
+        return {'ok':True,'command':state['introductionCommand']}
+
 @app.post('/api/films')
 async def add(req:Request):
     auth(req); b=await body_object(req); raw=b.get('title'); title=raw.strip()[:150] if isinstance(raw,str) else ''
