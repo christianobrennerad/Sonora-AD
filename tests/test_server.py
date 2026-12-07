@@ -248,3 +248,25 @@ def test_film_introduction_edit():
         assert c.get(original['audio']).content==b'test-media'
     finally:
         c.delete(f'/api/films/{fid}',headers=h)
+
+
+def test_operator_introduction_command():
+    f=c.post('/api/films',headers=h,json={'title':'Apresentacao','mode':'external'}).json()
+    fid=f['id']; path='/api/control/introduction'
+    try:
+        assert c.put(f'/api/films/{fid}/audio',headers=h,content=b'test-media').status_code==200
+        assert c.post(path,json={'film':fid}).status_code==403
+        assert c.post('/api/control',headers=h,json={'film':fid,'position':0,'playing':False}).status_code==200
+        assert c.post(path,headers=h,json={'film':fid}).status_code==400
+        assert c.patch(f'/api/films/{fid}/introduction',headers=h,json={'synopsis':'Sinopse'}).status_code==200
+        first=c.post(path,headers=h,json={'film':fid}).json()['command']
+        assert snapshot()['introductionCommand']==first
+        assert snapshot()['playing'] is False
+        second=c.post(path,headers=h,json={'film':fid}).json()['command']
+        assert second['id']!=first['id']
+        assert c.post('/api/control',headers=h,json={'film':fid,'position':0,'playing':True}).status_code==200
+        assert snapshot()['introductionCommand'] is None
+        assert c.post(path,headers=h,json={'film':fid}).status_code==409
+    finally:
+        c.post('/api/control',headers=h,json={'film':None,'position':0,'playing':False})
+        c.delete(f'/api/films/{fid}',headers=h)
