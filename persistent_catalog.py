@@ -51,6 +51,18 @@ class PersistentCatalog:
         data = json.dumps({"id":"main","films":films,"event_program":program,"updated_at":datetime.now(timezone.utc).isoformat()}, ensure_ascii=False).encode()
         self.request("/rest/v1/sonora_catalog?on_conflict=id", "POST", data, headers={"Prefer":"resolution=merge-duplicates,return=minimal"})
 
+    def read_runtime(self, name):
+        if name not in ("feedback", "admin_password"):
+            raise PersistenceError("Invalid runtime record")
+        rows = json.loads(self.request("/rest/v1/sonora_runtime?id=eq."+name+"&select=value"))
+        return rows[0]["value"] if rows else None
+
+    def write_runtime(self, name, value):
+        if name not in ("feedback", "admin_password"):
+            raise PersistenceError("Invalid runtime record")
+        data=json.dumps({"id":name,"value":value},ensure_ascii=False).encode()
+        self.request("/rest/v1/sonora_runtime?on_conflict=id","POST",data,headers={"Prefer":"resolution=merge-duplicates,return=minimal"})
+
     def media_path(self, name):
         if not MEDIA_RE.fullmatch(name):
             raise PersistenceError("Unsupported persistent media name")
