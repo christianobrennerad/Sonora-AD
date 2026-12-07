@@ -270,3 +270,22 @@ def test_operator_introduction_command():
     finally:
         c.post('/api/control',headers=h,json={'film':None,'position':0,'playing':False})
         c.delete(f'/api/films/{fid}',headers=h)
+
+
+def test_select_film_presents_once_and_heartbeat_does_not_repeat():
+    f=c.post('/api/films',headers=h,json={'title':'Selecao automatica','mode':'external'}).json()
+    fid=f['id']
+    try:
+        assert c.put(f'/api/films/{fid}/audio',headers=h,content=b'test-media').status_code==200
+        assert c.patch(f'/api/films/{fid}/introduction',headers=h,json={'synopsis':'Sinopse'}).status_code==200
+        control={'film':fid,'position':0,'playing':False}
+        selected=c.post('/api/control',headers=h,json=dict(control,presentIntroduction=True)).json()
+        command=selected['introductionCommand']
+        assert command['film']==fid and not selected['playing']
+        assert c.post('/api/control',headers=h,json=control).json()['introductionCommand']==command
+        repeated=c.post('/api/control',headers=h,json=dict(control,presentIntroduction=True)).json()
+        assert repeated['introductionCommand']['id']!=command['id']
+        assert c.post('/api/control',headers=h,json=dict(control,playing=True,presentIntroduction=True)).json()['introductionCommand'] is None
+    finally:
+        c.post('/api/control',headers=h,json={'film':None,'position':0,'playing':False})
+        c.delete(f'/api/films/{fid}',headers=h)
