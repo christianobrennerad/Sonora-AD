@@ -3,13 +3,14 @@
 The server is the only holder of the secret. No browser credentials.
 """
 import json
+import hashlib
 import os
 import re
 import urllib.request
 import urllib.error
 from datetime import datetime, timezone
 
-MEDIA_RE = re.compile(r"[a-f0-9]{16}-audio\.mp3\Z")
+MEDIA_RE = re.compile(r"[a-f0-9]{16}-audio(?:-[a-f0-9]{64})?\.mp3\Z")
 
 class PersistenceError(RuntimeError):
     pass
@@ -58,12 +59,21 @@ class PersistentCatalog:
     def upload(self, name, source):
         if source.stat().st_size > 30*1024**2:
             raise PersistenceError("Audio too large")
-        self.request(self.media_path(name), "POST", source.read_bytes(), "audio/mpeg", {"x-upsert":"true"})
+        data = source.read_bytes()
+        if not data:
+            raise PersistenceError("Empty audio")
+        digest = hashlib.sha256(data).hexdigest()
+        version = name.removesuffix(".mp3") + "-" + digest + ".mp3"
+        self.request(self.media_path(version), "POST", data, "audio/mpeg", {"x-upsert":"true"})
+        return version
 
     def restore(self, name, target):
-        data = self.request(self.media_path(name))
+        path = self.media_path(name).replace("/object/", "/object/authenticated/", 1)
+        data = self.request(path)
         if not data or len(data)>30*1024**2:
             raise PersistenceError("Invalid stored audio")
+        if len(name) > 40 and hashlib.sha256(data).hexdigest() != name.rsplit("-", 1)[1].removesuffix(".mp3"):
+            raise PersistenceError("Stored audio checksum mismatch")
         tmp = target.with_suffix(".restore.tmp")
         tmp.write_bytes(data)
         tmp.replace(target)
