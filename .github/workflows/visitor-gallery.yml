@@ -1,0 +1,61 @@
+name: Gerar e registrar galeria do visitante
+on:
+  push:
+    branches: [docs/visitor-screens]
+    paths: [.github/workflows/visitor-gallery.yml]
+permissions:
+  contents: write
+jobs:
+  gallery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: pip install -r requirements-dev.txt
+      - run: npm install --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npx playwright test tests/browser/visitor-documentation.spec.js
+      - name: Incorporar capturas ao README
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+          names=['01-home','02-sessao','03-acessibilidade','04-iris','05-apresentacao','06-programa','07-preparacao','08-sincronizacao','09-reproducao','10-avaliacao']
+          labels=['Página inicial','Sessão em espera','Configurações de acessibilidade','Diálogo da Iris','Apresentação do curta','Programa do evento','Ajuda e preparação','Controles de áudio','Sessão em reprodução','Avaliação da experiência']
+          dest=Path('docs/screenshots/visitor')
+          dest.mkdir(parents=True,exist_ok=True)
+          lines=['<!-- visitor-gallery-start -->','']
+          for name,label in zip(names,labels):
+              src=Path('artifacts/visitor-screens')/(name+'.png')
+              assert src.read_bytes()[:8]==b'\x89PNG\r\n\x1a\n',name
+              shutil.copyfile(src,dest/src.name)
+              lines.extend(['#### '+label,'','!['+label+'](docs/screenshots/visitor/'+name+'.png)','','[Abrir imagem original](docs/screenshots/visitor/'+name+'.png)','',''])
+          lines.append('<!-- visitor-gallery-end -->')
+          p=Path('README.md')
+          c=p.read_text(encoding='utf-8')
+          start=c.index('<!-- visitor-gallery-start -->')
+          end=c.index('<!-- visitor-gallery-end -->')+len('<!-- visitor-gallery-end -->')
+          c=c[:start]+'\n'.join(lines)+c[end:]
+          c=c.replace('A publicação dos PNGs depende da execução aprovada. Até lá, veja as','As imagens abaixo foram geradas em teste automatizado aprovado. Veja também as')
+          p.write_text(c,encoding='utf-8')
+          PY
+      - name: Registrar imagens
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/screenshots/visitor
+          git commit -m "docs: embed ten validated visitor screenshots"
+          git push origin HEAD:docs/visitor-screens
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: visitor-gallery
+          path: artifacts/
