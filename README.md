@@ -62,21 +62,80 @@ A [sessão de audiodescrição](https://sonoraad-cinema.onrender.com/ouvir) pode
 
 ### Galeria de telas do visitante
 
-As capturas de demonstração são produzidas pelo [teste Playwright](tests/browser/visitor-documentation.spec.js) com conteúdo fictício em ambiente isolado. A publicação dos PNGs depende da execução aprovada. Até lá, veja as [capturas históricas reais da Iris e da acessibilidade](docs/evidencias/4.9.6/README.md).
+As capturas de demonstração são produzidas pelo [teste Playwright](tests/browser/visitor-documentation.spec.js) com conteúdo fictício em ambiente isolado. As imagens abaixo foram geradas em teste automatizado aprovado. Veja também as [capturas históricas reais da Iris e da acessibilidade](docs/evidencias/4.9.6/README.md).
 
 <!-- visitor-gallery-start -->
-| Arquivo previsto | Tela |
-| --- | --- |
-| 01-home.png | Página inicial |
-| 02-sessao.png | Sessão em espera |
-| 03-acessibilidade.png | Configurações de acessibilidade |
-| 04-iris.png | Diálogo da Iris |
-| 05-apresentacao.png | Apresentação do curta |
-| 06-programa.png | Programa do evento |
-| 07-preparacao.png | Ajuda e preparação |
-| 08-sincronizacao.png | Controles de áudio |
-| 09-reproducao.png | Sessão em reprodução |
-| 10-avaliacao.png | Avaliação da experiência |
+
+#### Página inicial
+
+![Página inicial](docs/screenshots/visitor/01-home.png)
+
+[Abrir imagem original](docs/screenshots/visitor/01-home.png)
+
+
+#### Sessão em espera
+
+![Sessão em espera](docs/screenshots/visitor/02-sessao.png)
+
+[Abrir imagem original](docs/screenshots/visitor/02-sessao.png)
+
+
+#### Configurações de acessibilidade
+
+![Configurações de acessibilidade](docs/screenshots/visitor/03-acessibilidade.png)
+
+[Abrir imagem original](docs/screenshots/visitor/03-acessibilidade.png)
+
+
+#### Diálogo da Iris
+
+![Diálogo da Iris](docs/screenshots/visitor/04-iris.png)
+
+[Abrir imagem original](docs/screenshots/visitor/04-iris.png)
+
+
+#### Apresentação do curta
+
+![Apresentação do curta](docs/screenshots/visitor/05-apresentacao.png)
+
+[Abrir imagem original](docs/screenshots/visitor/05-apresentacao.png)
+
+
+#### Programa do evento
+
+![Programa do evento](docs/screenshots/visitor/06-programa.png)
+
+[Abrir imagem original](docs/screenshots/visitor/06-programa.png)
+
+
+#### Ajuda e preparação
+
+![Ajuda e preparação](docs/screenshots/visitor/07-preparacao.png)
+
+[Abrir imagem original](docs/screenshots/visitor/07-preparacao.png)
+
+
+#### Controles de áudio
+
+![Controles de áudio](docs/screenshots/visitor/08-sincronizacao.png)
+
+[Abrir imagem original](docs/screenshots/visitor/08-sincronizacao.png)
+
+
+#### Sessão em reprodução
+
+![Sessão em reprodução](docs/screenshots/visitor/09-reproducao.png)
+
+[Abrir imagem original](docs/screenshots/visitor/09-reproducao.png)
+
+
+#### Avaliação da experiência
+
+![Avaliação da experiência](docs/screenshots/visitor/10-avaliacao.png)
+
+[Abrir imagem original](docs/screenshots/visitor/10-avaliacao.png)
+
+
 <!-- visitor-gallery-end -->
 
 Para gerar a galeria: instale as dependências de desenvolvimento, Chromium e FFmpeg e execute `npx playwright test tests/browser/visitor-documentation.spec.js`. As capturas ficam em `artifacts/visitor-screens/`.
