@@ -205,3 +205,25 @@ def test_event_program_public_and_protected(monkeypatch,tmp_path):
     assert c.put('/api/event-program',headers=h,json=payload).status_code==200
     assert c.get('/api/state').json()['eventProgram']==payload
     assert c.put('/api/event-program',headers=h,json={'title':123}).status_code==400
+
+
+def test_rename_film_preserves_media_and_order():
+    f=c.post('/api/films',headers=h,json={'title':'Nome original','mode':'external'}).json()
+    fid=f['id']; path=f'/api/films/{fid}/title'
+    try:
+        assert c.put(f'/api/films/{fid}/audio',headers=h,content=b'test-media').status_code==200
+        before=snapshot()['films']
+        original=next(x for x in before if x['id']==fid)
+        assert c.patch(path,json={'title':'Novo'}).status_code==403
+        for invalid in ('', '   ', None, 'a'*151):
+            assert c.patch(path,headers=h,json={'title':invalid}).status_code==400
+        response=c.patch(path,headers=h,json={'title':' Novo título '})
+        assert response.status_code==200
+        assert response.json()==dict(original,title='Novo título')
+        after=snapshot()['films']
+        assert [x['id'] for x in before]==[x['id'] for x in after]
+        assert next(x for x in after if x['id']==fid)==dict(original,title='Novo título')
+        assert c.get(original['audio']).content==b'test-media'
+        assert c.patch('/api/films/0000000000000000/title',headers=h,json={'title':'X'}).status_code==404
+    finally:
+        c.delete(f'/api/films/{fid}',headers=h)
