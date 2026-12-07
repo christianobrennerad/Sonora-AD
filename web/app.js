@@ -117,9 +117,10 @@ if(mode==='visitor'){
    return 'Audiodescrição ativada. Preparando a reprodução.';
  }
  async function updateSession(s, start=performance.now()) {
-   if (closed) return;
+   if (closed||navigator.onLine===false) return;
    if (!s || !Array.isArray(s.films) || !Number.isFinite(s.position) || !Number.isFinite(s.serverTime)) throw Error('Estado inválido');
    if (s.serverTime < lastServerTime && online) return;
+   const recovering=!online&&!!latestSnapshot;
    const previous = last, previousReceived=received;
    lastServerTime = s.serverTime;
    received = performance.now();
@@ -193,11 +194,15 @@ if(mode==='visitor'){
      else audio.removeAttribute('src');
      if (source || hadSource) audio.load();
    }
+   if(recovering&&source&&!sourceChanged){
+     pendingExplicitSeek=true;lastSeekAt=-Infinity;
+     if(mediaFailed||audio.error){mediaFailed=false;audio.src=source;audio.load();}
+   }
    if (!film || s.ended || (!blocked && !mediaFailed && (sourceChanged || previous?.playing !== s.playing))) {
      say('audioStatus', describeAudio(s, film));
    }
    if(s.playing&&!previous?.playing)document.dispatchEvent(new CustomEvent('sonora:stopvoice'));
-   const expected=previous?previous.position+(previous.playing?(received-previousReceived)/1000:0):s.position;const deliberateBackward=previous&&s.position<previous.position-3&&s.revision!==previous.revision;void apply(sourceChanged || deliberateBackward || (previous&&s.position-expected>3));
+   const expected=previous?previous.position+(previous.playing?(received-previousReceived)/1000:0):s.position;const deliberateBackward=previous&&s.position<previous.position-3&&s.revision!==previous.revision;void apply(recovering || sourceChanged || deliberateBackward || (previous&&s.position-expected>3));
 
    const duration = audio.readyState >= 1 && Number.isFinite(audio.duration) ? audio.duration : film?.audioDuration;
    const showTime = !!source && !s.ended && duration > 0;
@@ -217,8 +222,8 @@ if(mode==='visitor'){
    }}));
    if(shouldPresent){seenIntroduction=cmd.id;document.dispatchEvent(new CustomEvent('sonora:presentIntroduction'));}
  }
- function disconnected(){if(!online)return;online=false;connectionEpoch++;last=null;audio.pause();say('connection','Conexão interrompida. Tentando reconectar…');document.dispatchEvent(new CustomEvent('sonora:session',{detail:{online:false,enabled,blocked,program:latestSnapshot?.films?.length||0,ended:!!latestSnapshot?.ended,playing:false}}))}
- async function poll(){if(busy||closed||navigator.onLine===false)return;busy=true;const start=performance.now();try{await updateSession(await api('state'),start)}catch{if(performance.now()-received>15000){disconnected();if(!online)say('connection','Servidor indisponível. Tentando reconectar…')}}finally{busy=false}}
+ function disconnected(){if(!online)return;online=false;connectionEpoch++;last=null;pendingExplicitSeek=true;audio.pause();say('connection','Conexão interrompida. Tentando reconectar…');document.dispatchEvent(new CustomEvent('sonora:session',{detail:{online:false,enabled,blocked,program:latestSnapshot?.films?.length||0,ended:!!latestSnapshot?.ended,playing:false}}))}
+ async function poll(){if(busy||closed||navigator.onLine===false)return;busy=true;const start=performance.now(),epoch=connectionEpoch;try{const s=await api('state');if(epoch===connectionEpoch)await updateSession(s,start)}catch{if(performance.now()-received>15000){disconnected();if(!online)say('connection','Servidor indisponível. Tentando reconectar…')}}finally{busy=false}}
  function connectWS(){if(!window.WebSocket||closed||navigator.onLine===false||ws)return;try{const socket=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/ws/state');ws=socket;socket.onopen=()=>{wsFailures=0};socket.onmessage=e=>{if(ws!==socket)return;try{const state=JSON.parse(e.data);updateSession(state).catch(()=>{})}catch{}};socket.onclose=()=>{if(ws!==socket)return;ws=null;clearTimeout(reconnectTimer);if(!closed){reconnectTimer=setTimeout(connectWS,Math.min(30000,1000*2**Math.min(++wsFailures,5)));poll()}};socket.onerror=()=>socket.close()}catch{ws=null}}
  audio.addEventListener('loadedmetadata',()=>apply(true));audio.addEventListener('canplay',()=>{if(enabled&&last?.playing&&!blocked)void apply()});audio.addEventListener('error',()=>{mediaFailed=true;say('audioStatus','Áudio indisponível. Use Sincronizar novamente para tentar outra vez.');audio.pause()});
  $('activate').onclick=async()=>{if(enabled&&!blocked){enabled=false;connectionEpoch++;audio.pause();document.dispatchEvent(new CustomEvent('sonora:stopvoice'));$('activate').textContent='Ativar audiodescrição';$('activate').setAttribute('aria-pressed','false');say('audioStatus','Audiodescrição desativada.');return}enabled=true;blocked=false;mediaFailed=false;$('activate').textContent='Desativar audiodescrição';$('activate').setAttribute('aria-pressed','true');if(audio.error&&source){audio.src=source;audio.load()}say('audioStatus',describeAudio(last,last?.films.find(film=>film.id===current)));const cmd=last?.introductionCommand;if(cmd?.id&&cmd.id!==seenIntroduction&&!last.playing&&!last.ended&&cmd.film===current&&$('filmIntroductionText').textContent){seenIntroduction=cmd.id;document.dispatchEvent(new CustomEvent('sonora:presentIntroduction'));}else{document.dispatchEvent(new CustomEvent('sonora:prepareVoice'));}await apply(true)};
