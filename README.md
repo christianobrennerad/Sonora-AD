@@ -62,7 +62,7 @@ A [sessão de audiodescrição](https://sonoraad-cinema.onrender.com/ouvir) pode
 
 ### Galeria de telas do visitante
 
-As capturas de demonstração são produzidas pelo [teste Playwright](tests/browser/visitor-documentation.spec.js) com conteúdo fictício em ambiente isolado. As imagens abaixo foram geradas em teste automatizado aprovado. Veja também as [capturas históricas reais da Iris e da acessibilidade](docs/evidencias/4.9.6/README.md).
+As capturas de demonstração são produzidas pelo [teste Playwright](tests/browser/visitor-documentation.spec.js) com conteúdo fictício em ambiente isolado. As imagens abaixo foram geradas em teste automatizado aprovado ([execução da galeria](https://github.com/christianobrennerad/Sonora-AD/actions/runs/47875825210)). Veja também as [capturas históricas reais da Iris e da acessibilidade](docs/evidencias/4.9.6/README.md).
 
 <!-- visitor-gallery-start -->
 
