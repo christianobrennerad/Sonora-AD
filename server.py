@@ -235,8 +235,8 @@ def snapshot(now=None):
     now=time.time() if now is None else now
     with LOCK:
         s=state.copy(); s['position']=max(0,s['position']+(now-s['updated'] if s['playing'] else 0)); s['serverTime']=now; s['position']=min(s['position'],next(((f.get('videoDuration') or f.get('audioDuration') or 86400) for f in films if f['id']==s['film']),86400));
-        if now-state['updated']>4: s['playing']=False
-        if not s['playing'] and state['playing'] and now-state['updated']>4: s['position']=min(s['position'],state['position']+4)
+        if now-state['updated']>15: s['playing']=False
+        if not s['playing'] and state['playing'] and now-state['updated']>15: s['position']=min(s['position'],state['position']+15)
         limit=next((f.get('videoDuration') or f.get('audioDuration') for f in films if f['id']==s['film']),None)
         if limit and s['position']>=limit: s['playing']=False
         s['films']=[f.copy() for f in films]; s['eventProgram']=event_program(); return s
