@@ -208,3 +208,7 @@ A meta de acessibilidade é WCAG 2.2 AA, sem alegação de certificação. Ainda
 **Sonora AD · Tecnologia, acessibilidade e inclusão cultural.**
 
 Projeto independente em desenvolvimento e validação acadêmica. © 2026.
+
+## Política de QA e bugs
+
+Consulte [a política obrigatória](docs/POLITICA_QA.md), [o modelo de bug report](docs/bugs/TEMPLATE.md) e [o mapa de ocorrências](docs/bugs/map.json). A CI gera `artifacts/BUG_REPORT.md` e `artifacts/ocorrencias.json`; vincule IDs OCC aos bugs confirmados no mapa e registre retestes. Os testes usam servidor local isolado; não exigem proxy pessoal. Configuração de rede opcional deve vir do ambiente, nunca de credenciais no Git. Não execute testes de escrita contra produção.
