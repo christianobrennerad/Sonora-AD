@@ -38,6 +38,8 @@ jobs:
         id: chromium
         if: '!cancelled() && steps.deps.outcome == ''success'''
         run: npx playwright install --with-deps chromium
+      - name: Instalar FFmpeg para testes de áudio
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Playwright
         id: browser
         if: '!cancelled() && steps.chromium.outcome == ''success'''
