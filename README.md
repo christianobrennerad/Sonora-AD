@@ -62,21 +62,72 @@ A [central do organizador](https://sonoraad-cinema.onrender.com/admin) é restri
 
 ### Galeria de telas administrativas
 
-As capturas reais são produzidas pelo Playwright em ambiente local isolado, com dados fictícios e sem credenciais visíveis. Consulte [GitHub Actions](https://github.com/christianobrennerad/Sonora-AD/actions), abra a execução aprovada e baixe o artefato de qualidade: pasta `admin-screens/`. Os arquivos abaixo são previstos pelo [teste de documentação visual](tests/browser/admin-documentation.spec.js); a publicação da galeria depende da conclusão da execução.
+Capturas reais da interface em ambiente isolado de testes com dados fictícios, sem credenciais visíveis. Fonte: [execução validada nº 233](https://github.com/christianobrennerad/Sonora-AD/actions/runs/47872453263).
 
-| Arquivo PNG no artefato | Tela |
-| --- | --- |
-| `01-login.png` | Login |
-| `02-painel.png` | Painel administrativo completo |
-| `03-cadastro.png` | Cadastro de curta |
-| `04-gerenciamento.png` | Ações de gerenciamento |
-| `05-ficha-tecnica.png` | Edição de informações |
-| `06-controle.png` | Controle de exibição externa |
-| `07-programa.png` | Programa do evento |
-| `08-avaliacoes.png` | Relatório de avaliação |
-| `09-senha.png` | Alteração de senha |
+#### Login administrativo
 
-Para gerar novamente, instale os requisitos de desenvolvimento, Node.js 22+, Chromium e FFmpeg, conforme a seção de qualidade, e execute `npx playwright test tests/browser/admin-documentation.spec.js`. Não utilize credenciais nem dados reais.
+![ Login administrativo ](docs/screenshots/admin/01-login.png)
+
+[Abrir imagem em tamanho original](docs/screenshots/admin/01-login.png)
+
+
+#### Painel administrativo completo
+
+![ Painel administrativo completo ](docs/screenshots/admin/02-painel.png)
+
+[Abrir imagem em tamanho original](docs/screenshots/admin/02-painel.png)
+
+
+#### Cadastro de curta
+
+![ Cadastro de curta ](docs/screenshots/admin/03-cadastro.png)
+
+[Abrir imagem em tamanho original](docs/screenshots/admin/03-cadastro.png)
+
+
+#### Gerenciamento de curta
+
+![ Gerenciamento de curta ](docs/screenshots/admin/04-gerenciamento.png)
+
+[Abrir imagem em tamanho original](docs/screenshots/admin/04-gerenciamento.png)
+
+
+#### Ficha técnica
+
+![ Ficha técnica ](docs/screenshots/admin/05-ficha-tecnica.png)
+
+[Abrir imagem em tamanho original](docs/screenshots/admin/05-ficha-tecnica.png)
+
+
+#### Controle da exibição externa
+
+![ Controle da exibição externa ](docs/screenshots/admin/06-controle.png)
+
+[Abrir imagem em tamanho original](docs/screenshots/admin/06-controle.png)
+
+
+#### Programa do evento
+
+![ Programa do evento ](docs/screenshots/admin/07-programa.png)
+
+[Abrir imagem em tamanho original](docs/screenshots/admin/07-programa.png)
+
+
+#### Relatório de avaliações
+
+![ Relatório de avaliações ](docs/screenshots/admin/08-avaliacoes.png)
+
+[Abrir imagem em tamanho original](docs/screenshots/admin/08-avaliacoes.png)
+
+
+#### Alteração de senha
+
+![ Alteração de senha ](docs/screenshots/admin/09-senha.png)
+
+[Abrir imagem em tamanho original](docs/screenshots/admin/09-senha.png)
+
+
+Para reproduzir a galeria, execute `npx playwright test tests/browser/admin-documentation.spec.js` após instalar as dependências descritas neste README.
 
 ### Fluxo de operação administrativa
 
