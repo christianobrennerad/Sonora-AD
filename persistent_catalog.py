@@ -1,0 +1,79 @@
+"""Private Supabase persistence for the Sonora AD audio-only catalog.
+
+The server is the only holder of the secret. No browser credentials.
+"""
+import json
+import hashlib
+import os
+import re
+import urllib.request
+import urllib.error
+from datetime import datetime, timezone
+
+MEDIA_RE = re.compile(r"[a-f0-9]{16}-audio(?:-[a-f0-9]{64})?\.mp3\Z")
+
+class PersistenceError(RuntimeError):
+    pass
+
+class PersistentCatalog:
+    def __init__(self, url, key, bucket="sonora-media"):
+        self.url = url.rstrip("/")
+        if not re.fullmatch(r"https://[a-z0-9]+\.supabase\.co", self.url):
+            raise PersistenceError("Invalid Supabase project URL")
+        if not key or not re.fullmatch(r"[a-zA-Z0-9_-]+", bucket):
+            raise PersistenceError("Invalid persistence configuration")
+        self.key, self.bucket = key, bucket
+
+    @classmethod
+    def from_env(cls):
+        url = os.getenv("SUPABASE_URL")
+        key = os.getenv("SUPABASE_SECRET_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+        if not url and not key:
+            return None
+        return cls(url or "", key or "", os.getenv("SUPABASE_BUCKET", "sonora-media"))
+
+    def request(self, path, method="GET", data=None, mime="application/json", headers=None):
+        h = {"apikey": self.key, "Content-Type": mime}
+        if not self.key.startswith("sb_secret_"):
+            h["Authorization"] = "Bearer " + self.key
+        h.update(headers or {})
+        try:
+            with urllib.request.urlopen(urllib.request.Request(self.url + path, data=data, headers=h, method=method), timeout=45) as response:
+                return response.read()
+        except (OSError, ValueError) as exc:
+            raise PersistenceError("Persistent storage request failed") from exc
+
+    def read(self):
+        rows = json.loads(self.request("/rest/v1/sonora_catalog?id=eq.main&select=films,event_program"))
+        return rows[0] if rows else None
+
+    def write(self, films, program):
+        data = json.dumps({"id":"main","films":films,"event_program":program,"updated_at":datetime.now(timezone.utc).isoformat()}, ensure_ascii=False).encode()
+        self.request("/rest/v1/sonora_catalog?on_conflict=id", "POST", data, headers={"Prefer":"resolution=merge-duplicates,return=minimal"})
+
+    def media_path(self, name):
+        if not MEDIA_RE.fullmatch(name):
+            raise PersistenceError("Unsupported persistent media name")
+        return "/storage/v1/object/" + self.bucket + "/" + name
+
+    def upload(self, name, source):
+        if source.stat().st_size > 30*1024**2:
+            raise PersistenceError("Audio too large")
+        data = source.read_bytes()
+        if not data:
+            raise PersistenceError("Empty audio")
+        digest = hashlib.sha256(data).hexdigest()
+        version = name.removesuffix(".mp3") + "-" + digest + ".mp3"
+        self.request(self.media_path(version), "POST", data, "audio/mpeg", {"x-upsert":"true"})
+        return version
+
+    def restore(self, name, target):
+        path = self.media_path(name).replace("/object/", "/object/authenticated/", 1)
+        data = self.request(path)
+        if not data or len(data)>30*1024**2:
+            raise PersistenceError("Invalid stored audio")
+        if len(name) > 40 and hashlib.sha256(data).hexdigest() != name.rsplit("-", 1)[1].removesuffix(".mp3"):
+            raise PersistenceError("Stored audio checksum mismatch")
+        tmp = target.with_suffix(".restore.tmp")
+        tmp.write_bytes(data)
+        tmp.replace(target)

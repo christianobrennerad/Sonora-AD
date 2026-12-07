@@ -6,12 +6,14 @@ from fastapi import FastAPI, Request, HTTPException, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, Response, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 import qrcode
+from persistent_catalog import PersistentCatalog, PersistenceError
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('CINE_DATA',ROOT/'data')); DATA.mkdir(parents=True,exist_ok=True)
 TOKEN=os.environ.get('CINE_TOKEN') or secrets.token_urlsafe(20)
 RECOVERY_REVISION=os.environ.get('SONORA_PASSWORD_RESET','1')
 LOCK=threading.RLock(); MAX={'video':500*1024**2,'audio':30*1024**2}
 app=FastAPI(title='Sonora AD')
+PERSISTENCE=PersistentCatalog.from_env()
 try: films=json.loads((DATA/'films.json').read_text())
 except (OSError,ValueError): films=[]
 if not isinstance(films,list): films=[]
@@ -23,6 +25,47 @@ def event_program():
         value=json.loads(EVENT_PROGRAM_FILE.read_text(encoding='utf-8'))
         return {'title':str(value.get('title',''))[:200],'text':str(value.get('text',''))[:20000]}
     except (OSError,ValueError,AttributeError): return {'title':'','text':''}
+
+def restore_catalog():
+    if PERSISTENCE is None:
+        return
+    remote = PERSISTENCE.read()
+    if remote is None:
+        if any(f.get('video') for f in films):
+            raise PersistenceError('Persistent mode supports external projection only')
+        for f in films:
+            if f.get('audio'):
+                name=Path(f['audio']).name
+                f['audioObject']=PERSISTENCE.upload(name,DATA/name)
+        PERSISTENCE.write(films,event_program())
+        return
+    restored=remote['films']
+    for f in restored:
+        if f.get('video'):
+            raise PersistenceError('Unsupported video in persistent catalog')
+        if f.get('audio'):
+            name=Path(f['audio']).name
+            if f['audio']!='/media/'+name or not re.fullmatch(r'[a-f0-9]{16}-audio\.mp3',name):
+                raise PersistenceError('Invalid catalog audio path')
+            PERSISTENCE.restore(f.get('audioObject',name), DATA/name)
+    films[:]=restored
+    for path,value in ((DATA/'films.json',films),(EVENT_PROGRAM_FILE,remote['event_program'])):
+        tmp=path.with_suffix('.restore.tmp')
+        tmp.write_text(json.dumps(value,ensure_ascii=False),encoding='utf-8')
+        tmp.replace(path)
+restore_catalog()
+
+def persist_catalog(candidate,program):
+    if PERSISTENCE is not None:
+        try:
+            PERSISTENCE.write(candidate,program)
+        except PersistenceError:
+            raise HTTPException(503,'Não foi possível salvar permanentemente. Tente novamente.')
+
+def commit_films(candidate):
+    persist_catalog(candidate,event_program())
+    p=DATA/'films.tmp'; p.write_text(json.dumps(candidate,ensure_ascii=False),encoding='utf-8'); p.replace(DATA/'films.json')
+    films[:]=candidate
 
 state={'film':None,'position':0.0,'playing':False,'updated':time.time(),'revision':0,'ended':False}
 async def body_object(req):
@@ -206,8 +249,10 @@ async def set_event_program(req:Request):
     if not isinstance(title,str) or not isinstance(content,str) or len(title)>200 or len(content)>20000:
         raise HTTPException(400,'Programa inválido ou muito extenso.')
     with LOCK:
+        program={'title':title.strip(),'text':content.strip()}
+        persist_catalog(films,program)
         tmp=EVENT_PROGRAM_FILE.with_suffix('.tmp')
-        tmp.write_text(json.dumps({'title':title.strip(),'text':content.strip()},ensure_ascii=False),encoding='utf-8')
+        tmp.write_text(json.dumps(program,ensure_ascii=False),encoding='utf-8')
         tmp.replace(EVENT_PROGRAM_FILE)
     return event_program()
 
@@ -225,14 +270,13 @@ async def add(req:Request):
     auth(req); b=await body_object(req); raw=b.get('title'); title=raw.strip()[:150] if isinstance(raw,str) else ''
     if not title: raise HTTPException(400,'Informe o título')
     with LOCK:
-        f={'id':secrets.token_hex(8),'title':title,'mode':'external' if b.get('mode')=='external' else 'integrated'}; films.append(f); save(); return f
-
-def save():
-    p=DATA/'films.tmp'; p.write_text(json.dumps(films,ensure_ascii=False)); p.replace(DATA/'films.json')
+        if PERSISTENCE is not None and b.get('mode')!='external': raise HTTPException(400,'Armazenamento permanente disponível para exibição externa.')
+        f={'id':secrets.token_hex(8),'title':title,'mode':'external' if b.get('mode')=='external' else 'integrated'}; commit_films(films+[f]); return f
 @app.put('/api/films/{fid}/{kind}')
 async def upload(fid:str,kind:str,req:Request):
     auth(req)
     if kind not in MAX or not re.fullmatch('[a-f0-9]{16}',fid): raise HTTPException(400,'Arquivo inválido')
+    if PERSISTENCE is not None and kind!='audio': raise HTTPException(400,'Armazenamento permanente disponível somente para áudio.')
     with LOCK:
         f=next((f for f in films if f['id']==fid),None)
         if not f: raise HTTPException(404,'Curta inexistente')
@@ -251,7 +295,12 @@ async def upload(fid:str,kind:str,req:Request):
         with LOCK:
             if state['film']==fid: raise HTTPException(409,'Curta em exibição')
             if f not in films: raise HTTPException(404,'Curta removido durante o envio')
-            tmp.replace(DATA/name); f[kind]='/media/'+name; f[kind+'Duration']=length; save()
+            updated=dict(f); updated[kind]='/media/'+name; updated[kind+'Duration']=length
+            if PERSISTENCE is not None:
+                try: updated['audioObject']=PERSISTENCE.upload(name,tmp)
+                except PersistenceError: raise HTTPException(503,'Falha ao proteger o áudio. Tente novamente.')
+            commit_films([updated if item is f else item for item in films])
+            tmp.replace(DATA/name); f=updated
     finally: tmp.unlink(missing_ok=True)
     return f
 @app.delete('/api/films/{fid}')
@@ -261,7 +310,7 @@ def remove(fid:str,req:Request):
         if state['film']==fid: raise HTTPException(409,'Encerre a exibição primeiro')
         f=next((f for f in films if f['id']==fid),None)
         if not f: raise HTTPException(404,'Curta inexistente')
-        films.remove(f); save()
+        commit_films([item for item in films if item is not f])
         for k in ('audio','video'):
             if f.get(k): (DATA/Path(f[k]).name).unlink(missing_ok=True)
     return {'ok':True}
@@ -304,7 +353,8 @@ async def reorder(fid:str,req:Request):
         i=next((i for i,f in enumerate(films) if f['id']==fid),None)
         if i is None: raise HTTPException(404)
         j=i+direction
-        if 0<=j<len(films): films[i],films[j]=films[j],films[i]; save()
+        if 0<=j<len(films):
+            candidate=films.copy(); candidate[i],candidate[j]=candidate[j],candidate[i]; commit_films(candidate)
     return {'ok':True}
 
 @app.get('/ouvir')
@@ -432,6 +482,16 @@ async def submit_feedback(req:Request):
 def admin_feedback(req:Request):
     auth(req)
     with LOCK: return feedback_summary()
+@app.get('/api/admin/persistence')
+def persistence_status(req:Request):
+    auth(req)
+    if PERSISTENCE is None: return {'configured':False,'verified':False}
+    with LOCK:
+        try:
+            remote=PERSISTENCE.read()
+            verified=bool(remote and remote['films']==films and remote['event_program']==event_program())
+        except PersistenceError: verified=False
+    return {'configured':True,'verified':verified}
 @app.get('/api/admin/report')
 def admin_report(req:Request):
     auth(req)

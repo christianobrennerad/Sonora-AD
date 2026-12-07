@@ -33,6 +33,8 @@ if(mode==='login'){
  $('adminLogin').onsubmit=async e=>{e.preventDefault();const button=e.target.querySelector('[type=submit]');button.disabled=true;try{await api('admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('adminPassword').value})});$('adminPassword').value='';location.replace('/admin')}catch(err){say('loginStatus',err.message);$('adminPassword').focus()}finally{button.disabled=false}};
 }
 if(mode==='admin'){
+ const persistenceStatus=$('persistenceStatus');
+ if(persistenceStatus){const checkPersistence=()=>api('admin/persistence').then(data=>say('persistenceStatus',data.configured?(data.verified?'Catálogo confirmado no armazenamento permanente.':'Armazenamento permanente: catálogo ainda não confirmado.'):'Armazenamento local temporário. Preserve cópias dos arquivos.')).catch(()=>say('persistenceStatus','Não foi possível verificar o armazenamento.'));checkPersistence();setInterval(checkPersistence,30000);}
  const programForm=$('eventProgramForm');
  api('state').then(data=>{if(document.activeElement!==$('eventTitle')&&document.activeElement!==$('eventText')){$('eventTitle').value=data.eventProgram?.title||'';$('eventText').value=data.eventProgram?.text||''}}).catch(()=>say('eventSaveStatus','Não foi possível carregar o programa.'));
  programForm.onsubmit=async e=>{e.preventDefault();const button=programForm.querySelector('[type=submit]');button.disabled=true;try{await api('event-program',json('PUT',{title:$('eventTitle').value,text:$('eventText').value}));say('eventSaveStatus','Programa publicado para os visitantes.')}catch(err){say('eventSaveStatus',err.message)}finally{button.disabled=false}};
