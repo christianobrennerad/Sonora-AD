@@ -43,6 +43,59 @@ O projeto está em desenvolvimento e validação acadêmica. A utilização em e
 | Avaliação | Questionário voluntário e anônimo, indicadores agregados, relatório administrativo, exportações CSV e JSON e impressão/PDF pelo navegador. |
 | Resiliência | WebSocket, contingência HTTP, reconexão progressiva, descarte de estados antigos durante conexão, tratamento de falhas de mídia e cache estático versionado. |
 
+## Área administrativa — telas e funcionalidades
+
+A [central do organizador](https://sonoraad-cinema.onrender.com/admin) é restrita. A sessão de administração expira em oito horas. O visitante não precisa criar conta.
+
+| Tela / módulo | Controles e finalidade |
+| --- | --- |
+| 01 · Login | Chave administrativa, mostrar/ocultar senha e entrada protegida. |
+| 02 · Central da mostra | Indicadores de armazenamento, conexão, prontidão de áudio e desvio de sincronização. |
+| 03 · Cadastro de curta | Título, modo de projeção, MP3 e MP4 quando aplicável; cancelar cadastro. |
+| 04 · Gerenciar curta | Selecionar, editar título/sinopse/informações, atualizar MP3, subir/descer e remover com confirmação. |
+| 05 · Ficha técnica | Sinopse, temática, equipe de elaboração, orientação e aviso de conteúdo. |
+| 06 · Controle da exibição | Iniciar/retomar, pausar, ajustar posição, linha do tempo, repetir apresentação da Iris, próximo curta, teste local e encerramento. |
+| 07 · Programa do evento | Nome e texto completo do programa, publicação para visitantes. |
+| 08 · Avaliações | Total de respostas, satisfação, distribuição, notas por critério, autonomia, dificuldades, CSV, JSON e impressão/PDF. |
+| 09 · Segurança | Alteração de senha, confirmação e logout; revogação das outras sessões após troca de senha. |
+| QR Code | Geração, download e link acessível da sessão. |
+
+### Galeria de telas administrativas
+
+As capturas reais são produzidas pelo Playwright em ambiente local isolado, com dados fictícios e sem credenciais visíveis. Consulte [GitHub Actions](https://github.com/christianobrennerad/Sonora-AD/actions), abra a execução aprovada e baixe o artefato de qualidade: pasta `admin-screens/`. Os arquivos abaixo são previstos pelo [teste de documentação visual](tests/browser/admin-documentation.spec.js); a publicação da galeria depende da conclusão da execução.
+
+| Arquivo PNG no artefato | Tela |
+| --- | --- |
+| `01-login.png` | Login |
+| `02-painel.png` | Painel administrativo completo |
+| `03-cadastro.png` | Cadastro de curta |
+| `04-gerenciamento.png` | Ações de gerenciamento |
+| `05-ficha-tecnica.png` | Edição de informações |
+| `06-controle.png` | Controle de exibição externa |
+| `07-programa.png` | Programa do evento |
+| `08-avaliacoes.png` | Relatório de avaliação |
+| `09-senha.png` | Alteração de senha |
+
+Para gerar novamente, instale os requisitos de desenvolvimento, Node.js 22+, Chromium e FFmpeg, conforme a seção de qualidade, e execute `npx playwright test tests/browser/admin-documentation.spec.js`. Não utilize credenciais nem dados reais.
+
+### Fluxo de operação administrativa
+
+```mermaid
+flowchart TD
+ A[Login protegido] --> B[Central da mostra]
+ B --> C[Cadastro e ficha técnica]
+ C --> D[Ordenar e publicar programa]
+ D --> E[Gerar QR Code]
+ E --> F[Ensaio e monitoramento]
+ F --> G[Selecionar curta e apresentar com Iris]
+ G --> H[Iniciar junto ao telão]
+ H --> I[Pausar ou ajustar se necessário]
+ I --> J[Próximo curta ou encerrar]
+ J --> K[Relatório de avaliação]
+```
+
+Na projeção externa, o operador deve iniciar e pausar o áudio em sincronia com o telão. A apresentação automática da Iris depende da ativação de áudio e da síntese de voz do navegador; não é uma garantia de reprodução de voz em todos os dispositivos. O armazenamento permanente, quando configurado, é destinado ao modo externo com MP3, não à projeção integrada com MP4.
+
 ## Iris — assistente de acessibilidade
 
 <img src="web/iris-avatar-v47.png" width="180" alt="Iris, personagem com cabelos cacheados volumosos, óculos escuros, fones pretos e amarelos e jaqueta jeans.">
@@ -114,13 +167,15 @@ O projeto possui Dockerfile e está hospedado no Render.
 | `PORT` | Porta fornecida pelo ambiente |
 | `SONORA_PASSWORD_RESET` | Revisão de recuperação da credencial administrativa |
 
+A persistência opcional usa Supabase (`SUPABASE_URL`, `SUPABASE_SECRET_KEY` ou `SUPABASE_SERVICE_ROLE_KEY` e `SUPABASE_BUCKET`). O painel informa se o catálogo permanente está confirmado. O modo permanente suporta áudio MP3 na projeção externa. As chaves são exclusivas do servidor.
+
 Utilize apenas uma instância/processo enquanto a sessão estiver em memória. A hospedagem gratuita pode suspender o serviço e perder arquivos em novas implantações; preserve as mídias originais e considere armazenamento persistente para operação regular. GitHub Pages não executa o backend Python. Para ensaios temporários, um túnel HTTPS pode permitir testes via dados móveis, sem garantia de endereço permanente.
 
 **Segurança:** nunca publique chaves, senhas ou arquivos de dados no GitHub. O painel usa autenticação, sessão HttpOnly e senha interna com hash PBKDF2-HMAC-SHA256 e salt. A recuperação de acesso exige atualizar a revisão `SONORA_PASSWORD_RESET` com `CINE_TOKEN` definido e implantar novamente; mantenha a senha secreta.
 
 ## Guia de operação da mostra
 
-A configuração inicial prevê cinco curtas de 3–4 minutos; a quantidade é ajustável.
+A quantidade e a duração dos curtas são ajustáveis; confira a duração real do arquivo e a correspondência com a projeção.
 
 1. Prepare uma faixa MP3 integral por curta, com silêncios e duração correspondente ao filme.
 2. Cadastre e ordene os títulos, carregue as faixas e publique a programação.
@@ -182,6 +237,8 @@ A meta de acessibilidade é WCAG 2.2 AA, sem alegação de certificação. Ainda
 
 ## Documentação
 
+- [Auditoria técnica e prioridades](docs/AUDITORIA_TECNICA.md)
+
 - [Histórico de versões](docs/CHANGELOG.md)
 - [Manual técnico original e detalhes de operação](docs/REFERENCIA_TECNICA.md)
 - [Cenários BDD](docs/BDD.md)
@@ -208,3 +265,7 @@ A meta de acessibilidade é WCAG 2.2 AA, sem alegação de certificação. Ainda
 **Sonora AD · Tecnologia, acessibilidade e inclusão cultural.**
 
 Projeto independente em desenvolvimento e validação acadêmica. © 2026.
+
+## Política de QA e bugs
+
+Consulte [a política obrigatória](docs/POLITICA_QA.md), [o modelo de bug report](docs/bugs/TEMPLATE.md) e [o mapa de ocorrências](docs/bugs/map.json). A CI gera `artifacts/BUG_REPORT.md` e `artifacts/ocorrencias.json`; vincule IDs OCC aos bugs confirmados no mapa e registre retestes. Os testes usam servidor local isolado; não exigem proxy pessoal. Configuração de rede opcional deve vir do ambiente, nunca de credenciais no Git. Não execute testes de escrita contra produção.

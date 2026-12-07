@@ -33,3 +33,34 @@ report='\n'.join(lines)+'\n'
 (root/'RESUMO.md').write_text(report,encoding='utf-8')
 if os.getenv('GITHUB_STEP_SUMMARY'):
     with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as f:f.write(report)
+
+
+# Occurrences are evidence, not confirmed product defects.
+import hashlib
+bugmap_path=pathlib.Path('docs/bugs/map.json')
+bugmap=json.loads(bugmap_path.read_text(encoding='utf-8')) if bugmap_path.exists() else {}
+occurrences=[]
+for row in rows:
+    for t in row['testes']:
+        if t['status']!='falha': continue
+        key=row['suite']+'::'+str(t['nome'])
+        ident='OCC-'+hashlib.sha256(key.encode()).hexdigest()[:12].upper()
+        occurrences.append({'id':ident,'suite':row['suite'],'teste':t['nome'],'observado':t['erro'],'bug':bugmap.get(ident),'estado':'vinculado' if bugmap.get(ident) else 'triagem pendente'})
+        t['ocorrencia']=ident
+        t['bug']=bugmap.get(ident)
+for name,status in outcomes.items():
+    if status=='success': continue
+    if name in ('API','BROWSER','BDD') and any(o['suite']=={'API':'API','BROWSER':'Playwright','BDD':'BDD'}[name] for o in occurrences): continue
+    ident='OCC-'+hashlib.sha256(('etapa::'+name).encode()).hexdigest()[:12].upper()
+    occurrences.append({'id':ident,'suite':'CI','teste':name,'observado':status or 'não executada','bug':bugmap.get(ident),'estado':'vinculado' if bugmap.get(ident) else 'triagem pendente'})
+(root/'ocorrencias.json').write_text(json.dumps(occurrences,ensure_ascii=False,indent=2),encoding='utf-8')
+bug_lines=['# Registro consolidado de ocorrências','','Falhas não são automaticamente defeitos confirmados. Classificar e deduplicar conforme docs/POLITICA_QA.md.','',f"Commit: {data['commit']}; execução: {data['execucao']}",'']
+for o in occurrences:
+    bug_lines.extend(['## '+o['id']+' — '+str(o['teste']).replace('\n',' '),'- Suíte: '+o['suite'],'- Estado: '+o['estado'],'- Bug: '+str(o['bug'] or 'a definir após reprodução'),'- Esperado: cenário aprovado conforme requisito; detalhar na triagem.','- Observado: '+str(o['observado']).replace('\n',' ')[:1500],'- Evidência: XML da suíte e artefatos desta execução.','- Ambiente, passos, severidade e prioridade: completar após reprodução.',''])
+if not occurrences: bug_lines.append('Nenhuma ocorrência registrada nas etapas informadas.')
+(root/'BUG_REPORT.md').write_text('\n'.join(bug_lines)+'\n',encoding='utf-8')
+(root/'resultado.json').write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf-8')
+links='\n## Rastreabilidade de falhas\n'+''.join('- '+o['id']+' — '+str(o['teste']).replace('\n',' ')+' — '+str(o['bug'] or 'triagem pendente')+' ([registro](BUG_REPORT.md))\n' for o in occurrences)
+with (root/'RESUMO.md').open('a',encoding='utf-8') as f:f.write(links)
+if os.getenv('GITHUB_STEP_SUMMARY'):
+    with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as f:f.write(links)
