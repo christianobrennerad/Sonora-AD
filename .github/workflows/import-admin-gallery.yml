@@ -1,0 +1,50 @@
+name: Importar galeria administrativa validada
+on:
+  push:
+    branches: [docs/admin-screens]
+    paths: [.github/workflows/import-admin-gallery.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  gallery:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47872453263
+          name: qualidade-47872453263-1
+          path: /tmp/sonora-gallery
+      - name: Importar somente PNGs validados
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+          names=['01-login','02-painel','03-cadastro','04-gerenciamento','05-ficha-tecnica','06-controle','07-programa','08-avaliacoes','09-senha']
+          labels=['Login administrativo','Painel administrativo completo','Cadastro de curta','Gerenciamento de curta','Ficha técnica','Controle da exibição externa','Programa do evento','Relatório de avaliações','Alteração de senha']
+          source=Path('/tmp/sonora-gallery/admin-screens')
+          target=Path('docs/screenshots/admin')
+          target.mkdir(parents=True,exist_ok=True)
+          for name in names:
+              src=source/(name+'.png')
+              assert src.read_bytes()[:8]==b'\x89PNG\r\n\x1a\n', name
+              shutil.copyfile(src,target/src.name)
+          readme=Path('README.md')
+          content=readme.read_text(encoding='utf-8')
+          start=content.index('### Galeria de telas administrativas')
+          end=content.index('### Fluxo de operação administrativa',start)
+          gallery=['### Galeria de telas administrativas','','Capturas reais da interface em ambiente isolado de testes com dados fictícios, sem credenciais visíveis. Fonte: [execução validada nº 233](https://github.com/christianobrennerad/Sonora-AD/actions/runs/47872453263).','']
+          for name,label in zip(names,labels):
+              gallery.extend(['#### '+label,'','![ '+label+' ](docs/screenshots/admin/'+name+'.png)','','[Abrir imagem em tamanho original](docs/screenshots/admin/'+name+'.png)','',''])
+          gallery.extend(['Para reproduzir a galeria, execute `npx playwright test tests/browser/admin-documentation.spec.js` após instalar as dependências descritas neste README.','',''])
+          readme.write_text(content[:start]+'\n'.join(gallery)+content[end:],encoding='utf-8')
+          PY
+      - name: Registrar galeria no Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/screenshots/admin
+          git commit -m "docs: embed nine validated administrative screenshots"
+          git push origin HEAD:docs/admin-screens
