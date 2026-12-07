@@ -40,7 +40,8 @@ def test_order_and_expiry():
     assert [f['id'] for f in snapshot()['films']][-2:]==[b,a]
     for kind in ['video','audio']:c.put(f'/api/films/{a}/{kind}',headers=h,content=b'test-media')
     c.post('/api/control',headers=h,json={'film':a,'position':10,'playing':True})
-    s=snapshot(state['updated']+10);assert s['playing'] is False and s['position']==14
+    s=snapshot(state['updated']+10);assert s['playing'] is True and s['position']==20
+    s=snapshot(state['updated']+16);assert s['playing'] is False and s['position']==25
     c.post('/api/control',headers=h,json={'film':None,'position':0,'playing':False})
     for f in [a,b]:c.delete(f'/api/films/{f}',headers=h)
 
