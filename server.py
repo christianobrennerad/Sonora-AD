@@ -217,6 +217,10 @@ def admin_logout(req:Request):
 
 def render_page(mode):
     html=(ROOT/'web'/'index.html').read_text(encoding='utf-8')
+    # Content-derived asset URLs prevent old browser and service-worker caches from hiding newly deployed controls.
+    for asset in ('app.js','style.css'):
+        digest=hashlib.sha256((ROOT/'web'/asset).read_bytes()).hexdigest()[:16]
+        html=re.sub(r'(?<=["\'])/?'+re.escape(asset)+r'\?v=[^"\']+', '/'+asset+'?v='+digest, html)
     html=html.replace('<body>',f'<body data-mode="{mode}">',1)
     titles = {
         'visitor': 'Sessão de audiodescrição',
@@ -429,7 +433,7 @@ def address(req:Request):
 @app.middleware('http')
 async def page_cache(req,call_next):
     response=await call_next(req)
-    if req.url.path in ('/','/admin','/sw.js') or req.url.path.startswith('/api/') or req.url.path.endswith('.html'): response.headers['Cache-Control']='no-store'
+    if req.url.path in ('/','/admin','/sw.js') or req.url.path.startswith('/api/') or req.url.path.endswith('.html') or req.url.path in ('/app.js','/style.css'): response.headers['Cache-Control']='no-store'
     response.headers.setdefault('X-Content-Type-Options','nosniff')
     response.headers.setdefault('Referrer-Policy','strict-origin-when-cross-origin')
     response.headers.setdefault('X-Frame-Options','DENY')
