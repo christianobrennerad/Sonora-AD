@@ -369,6 +369,21 @@ def metrics(req:Request):
         active=[v for v in visitors.values() if time.monotonic()-v[0]<=15]; errors=[abs(v[2]) for v in active if v[1] and v[2] is not None]
         return {'connected':len(active),'ready':sum(v[1] for v in active),'meanDrift':round(sum(errors)/len(errors),3) if errors else None,'outOfSync':sum(e>.35 for e in errors)}
 
+@app.patch('/api/films/{fid}/introduction')
+async def edit_introduction(fid:str,req:Request):
+    auth(req); b=await body_object(req)
+    limits={'synopsis':2000,'theme':300,'team':2000,'advisors':1000,'warning':1000}
+    if not b or any(k not in limits or not isinstance(v,str) or len(v.strip())>limits[k] for k,v in b.items()):
+        raise HTTPException(400,'Informações inválidas ou acima do limite.')
+    with LOCK:
+        i=next((i for i,f in enumerate(films) if f['id']==fid),None)
+        if i is None: raise HTTPException(404,'Curta não encontrado.')
+        intro=dict(films[i].get('introduction') or {})
+        intro.update({k:v.strip() for k,v in b.items()})
+        updated=dict(films[i],introduction=intro)
+        candidate=films.copy(); candidate[i]=updated; commit_films(candidate)
+    return updated
+
 @app.patch('/api/films/{fid}/title')
 async def rename_film(fid:str,req:Request):
     auth(req); b=await body_object(req); raw=b.get('title')
