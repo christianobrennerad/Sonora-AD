@@ -46,7 +46,7 @@ test('admin login required and logout revokes session',async({page})=>{
  await expect(page.locator('#upload')).toHaveCount(0);
  await page.locator('#adminPassword').fill('ci-test-token');
  await page.getByRole('button',{name:'Entrar na administração'}).click();
- await expect(page.locator('#upload')).toBeVisible();
+ await expect(page.locator('#addFilmButton')).toBeVisible();await expect(page.locator('#upload')).toBeHidden();await page.locator('#addFilmButton').click();await expect(page.locator('#upload')).toBeVisible();
  page.on('dialog',d=>d.accept());
  await page.getByRole('button',{name:'Sair da administração'}).click();
  await expect(page.getByRole('heading',{name:'Acesso administrativo'})).toBeVisible();
@@ -64,7 +64,7 @@ test('password visibility is reversible',async({page})=>{
 
 test('admin login and panel do not invoke speech synthesis',async({page})=>{
  await page.addInitScript(()=>{window.__spoken=[];Object.defineProperty(window.speechSynthesis,'speak',{value:u=>window.__spoken.push(u.text)});localStorage.setItem('cine-speak-controls','1');localStorage.setItem('sonora-focusVoice','1');localStorage.setItem('sonora-eventVoice','1')});
- await page.goto('/admin');await page.locator('#adminPassword').fill('ci-test-token');await page.getByRole('button',{name:'Mostrar senha administrativa'}).click();await expect(page.locator('.password-toggle svg')).toBeVisible();expect(await page.evaluate(()=>window.__spoken)).toEqual([]);await page.getByRole('button',{name:'Entrar na administração'}).click();await expect(page.locator('#upload')).toBeVisible();await page.getByRole('button',{name:'Alterar senha',exact:true}).click();await expect(page.locator('#currentPassword')).toBeVisible();expect(await page.evaluate(()=>window.__spoken)).toEqual([]);await expect(page.locator('#readPage')).toHaveCount(0);
+ await page.goto('/admin');await page.locator('#adminPassword').fill('ci-test-token');await page.getByRole('button',{name:'Mostrar senha administrativa'}).click();await expect(page.locator('.password-toggle svg')).toBeVisible();expect(await page.evaluate(()=>window.__spoken)).toEqual([]);await page.getByRole('button',{name:'Entrar na administração'}).click();await expect(page.locator('#addFilmButton')).toBeVisible();await expect(page.locator('#upload')).toBeHidden();await page.locator('#addFilmButton').click();await expect(page.locator('#upload')).toBeVisible();await page.getByRole('button',{name:'Alterar senha',exact:true}).click();await expect(page.locator('#currentPassword')).toBeVisible();expect(await page.evaluate(()=>window.__spoken)).toEqual([]);await expect(page.locator('#readPage')).toHaveCount(0);
 });
 
 
@@ -146,3 +146,5 @@ test('titles identify the home, session, login and admin pages',async({page})=>{
  await page.getByRole('button',{name:'Entrar na administração'}).click();
  await expect(page).toHaveTitle('Painel da organização | Sonora AD');
 });
+
+ test('admin add film form opens and cancels without creating a film',async({page})=>{await page.goto('/admin');await page.locator('#adminPassword').fill('ci-test-token');await page.getByRole('button',{name:'Entrar na administração'}).click();const add=page.locator('#addFilmButton');await expect(add).toBeVisible();await expect(add).toHaveAttribute('aria-expanded','false');await add.click();await expect(page.locator('#upload')).toBeVisible();await expect(page.locator('#title')).toBeFocused();await page.getByRole('button',{name:'Cancelar cadastro'}).click();await expect(page.locator('#upload')).toBeHidden();await expect(add).toBeFocused();await expect(add).toHaveAttribute('aria-expanded','false');});
