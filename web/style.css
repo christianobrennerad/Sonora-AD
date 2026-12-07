@@ -199,3 +199,22 @@ body[data-mode="admin"] .site-header,body[data-mode="login"] .site-header{grid-t
 }
 
 #irisPanel::backdrop { background: rgb(0 0 0 / 45%); }
+
+/* Administração: hierarquia operacional e ações secundárias agrupadas. */
+#filmList .film{display:grid;grid-template-columns:minmax(0,1fr);gap:.85rem;align-items:start;padding:1rem;border-radius:14px}
+#filmList .film-selected{outline:2px solid var(--accent);outline-offset:2px}
+#filmList .film-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+#filmList .film-head strong{flex:1;min-width:0}
+#filmList button,#externalControls button{border-radius:10px;min-height:48px}
+#filmList .film-options{border-top:1px solid var(--border);padding-top:.65rem}
+#filmList .film-options summary{cursor:pointer;font-weight:650;padding:.5rem;min-height:44px}
+#filmList .film-action-group{display:flex;flex-wrap:wrap;gap:.6rem;padding:.65rem 0;border-top:1px solid var(--border)}
+#filmList .film-action-group h3{flex-basis:100%;font-size:.9rem;color:var(--muted);margin:0}
+#filmList .film-danger button{border:2px solid currentColor}
+#filmList .film>form{display:grid;grid-template-columns:minmax(0,1fr);gap:.4rem;border:1px solid var(--border);border-radius:12px;padding:1rem}
+#filmList textarea{width:100%;max-width:100%;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:.7rem;resize:vertical}
+#filmList textarea:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+#externalControls{padding:1rem;border:1px solid var(--border);border-radius:14px}
+#externalControls #externalPlay{background:var(--accent);color:var(--ink);border-color:var(--accent);font-weight:800}
+#adminPresentIntro{margin-bottom:.5rem}
+@media(max-width:650px){#filmList .film-head button,#filmList .film-action-group button,#externalControls button{width:100%}}
