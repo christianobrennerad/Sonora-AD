@@ -148,3 +148,34 @@ test('titles identify the home, session, login and admin pages',async({page})=>{
 });
 
  test('admin add film form opens and cancels without creating a film',async({page})=>{await page.goto('/admin');await page.locator('#adminPassword').fill('ci-test-token');await page.getByRole('button',{name:'Entrar na administração'}).click();const add=page.locator('#addFilmButton');await expect(add).toBeVisible();await expect(add).toHaveAttribute('aria-expanded','false');await add.click();await expect(page.locator('#upload')).toBeVisible();await expect(page.locator('#title')).toBeFocused();await page.getByRole('button',{name:'Cancelar cadastro'}).click();await expect(page.locator('#upload')).toBeHidden();await expect(add).toBeFocused();await expect(add).toHaveAttribute('aria-expanded','false');});
+
+
+test('independent speech rates persist and live audio remains locked to 1x',async({page})=>{
+ await page.addInitScript(()=>{
+  window.__rates=[];
+  Object.defineProperty(window.speechSynthesis,'speak',{value:u=>window.__rates.push({text:u.text,rate:u.rate})});
+  localStorage.setItem('cine-speak-controls','0');
+  localStorage.setItem('iris-welcome-auto','0');
+  localStorage.setItem('sonora-eventVoice','0');
+ });
+ await page.goto('/ouvir');
+ await page.locator('#headerSettings summary').click();
+ await page.locator('#readerRateSettings').selectOption('0.75');
+ await page.locator('#irisRateSettings').selectOption('1.5');
+ await expect(page.locator('#readerRate')).toHaveValue('0.75');
+ await expect(page.locator('#irisRate')).toHaveValue('1.5');
+ await expect(page.locator('#liveRateNotice')).toContainText('1× (fixa)');
+ await page.locator('#closeHeaderSettings').click();
+ await page.locator('#readPage').click();
+ await expect.poll(()=>page.evaluate(()=>window.__rates.at(-1)?.rate)).toBe(0.75);
+ await page.locator('#readerStop').click();
+ await page.locator('#irisShortcut').click();
+ await page.locator('#irisStartWelcome').click();
+ await expect.poll(()=>page.evaluate(()=>window.__rates.at(-1)?.rate)).toBe(1.5);
+ await page.locator('#irisCloseTop').click();
+ await page.reload();
+ await expect(page.locator('#readerRate')).toHaveValue('0.75');
+ await expect(page.locator('#irisRate')).toHaveValue('1.5');
+ await page.locator('#audio').evaluate(el=>{el.defaultPlaybackRate=1.5;el.playbackRate=2;});
+ await expect.poll(()=>page.locator('#audio').evaluate(el=>[el.defaultPlaybackRate,el.playbackRate])).toEqual([1,1]);
+});
