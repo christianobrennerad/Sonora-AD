@@ -336,10 +336,20 @@ async def upload(fid:str,kind:str,req:Request):
         import asyncio
         length=await asyncio.to_thread(duration,tmp,kind)
         if length is None: raise HTTPException(422,'Arquivo de mídia inválido ou formato não suportado')
+        if kind=='video' and f.get('mode')=='external':
+            if not f.get('audio'): raise HTTPException(400,'Cadastre a audiodescrição antes do vídeo individual.')
+            silent=tmp.with_suffix('.silent.mp4')
+            try:
+                await asyncio.to_thread(strip_video_audio,tmp,silent)
+                length=await asyncio.to_thread(duration,silent,'video')
+                if length is None or silent.stat().st_size>limit: raise HTTPException(422,'Vídeo sem áudio inválido ou muito grande.')
+                tmp.unlink(); silent.replace(tmp)
+            finally: silent.unlink(missing_ok=True)
         with LOCK:
             if state['film']==fid: raise HTTPException(409,'Curta em exibição')
             if f not in films: raise HTTPException(404,'Curta removido durante o envio')
             updated=dict(f); updated[kind]='/media/'+name; updated[kind+'Duration']=length
+            if kind=='video' and f.get('mode')=='external': updated['videoSilent']=True
             if PERSISTENCE is not None:
                 try: updated[kind+'Object']=PERSISTENCE.upload(name,tmp)
                 except PersistenceError: raise HTTPException(503,'Falha ao proteger a mídia. Tente novamente.')
@@ -358,6 +368,12 @@ def remove(fid:str,req:Request):
         for k in ('audio','video'):
             if f.get(k): (DATA/Path(f[k]).name).unlink(missing_ok=True)
     return {'ok':True}
+def strip_video_audio(source,target):
+    try:
+        subprocess.run(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-y','-i',str(source),'-map','0:v:0','-c:v','copy','-an','-sn','-dn','-map_metadata','-1','-movflags','+faststart',str(target)],check=True,timeout=90,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    except (OSError,subprocess.SubprocessError) as exc:
+        raise HTTPException(422,'Não foi possível remover o áudio do vídeo.') from exc
+
 def duration(path,kind):
     if not shutil.which('ffprobe'): return None
     try:

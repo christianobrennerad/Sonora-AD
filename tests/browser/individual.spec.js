@@ -6,7 +6,8 @@ test('individual catalog is separate from live controls',async({page})=>{
  await page.goto('/individual.html');
  await page.getByRole('button',{name:'Assistir com audiodescrição: Curta de teste'}).click();
  await expect(page.locator('#individualVideo')).toBeVisible();
- await expect(page.locator('#individualAudio')).toBeHidden();
+ await expect(page.locator('#individualAudio')).toBeVisible();
+ await expect(page.locator('#individualVideo')).toHaveJSProperty('muted',true);
  await page.getByRole('button',{name:'Voltar à lista de curtas'}).click();
  await page.getByRole('button',{name:'Ouvir audiodescrição: Somente áudio'}).click();
  await expect(page.locator('#individualAudio')).toBeVisible();
