@@ -289,3 +289,22 @@ def test_select_film_presents_once_and_heartbeat_does_not_repeat():
     finally:
         c.post('/api/control',headers=h,json={'film':None,'position':0,'playing':False})
         c.delete(f'/api/films/{fid}',headers=h)
+
+def test_admin_download_media():
+    fid=c.post('/api/films',headers=h,json={'title':'Curta para download','mode':'integrated'}).json()['id']
+    try:
+        for kind,ext in [('audio','mp3'),('video','mp4')]:
+            path=f'/api/admin/films/{fid}/download/{kind}'
+            assert c.get(path).status_code==403
+            assert c.get(path,headers=h).status_code==404
+            assert c.put(f'/api/films/{fid}/{kind}',headers=h,content=b'test-media').status_code==200
+            response=c.get(path,headers=h)
+            assert response.status_code==200
+            assert response.content==b'test-media'
+            assert 'attachment' in response.headers['content-disposition']
+            assert ext in response.headers['content-disposition']
+            assert 'no-store' in response.headers['cache-control']
+            assert c.get(path).status_code==403
+        assert c.get(f'/api/admin/films/{fid}/download/other',headers=h).status_code==404
+    finally:
+        c.delete(f'/api/films/{fid}',headers=h)

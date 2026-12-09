@@ -436,3 +436,6 @@ Consulte [a política obrigatória](docs/POLITICA_QA.md), [o modelo de bug repor
 
 ### Sessão individual
 Na página inicial ou em `/ouvir`, selecione **Assistir aos curtas individualmente**. O catálogo oferece audiodescrição em MP3 e, quando publicado, MP4 sem áudio, sincronizado pelo player com o MP3 já cadastrado. A sessão individual não altera o relógio da mostra. No ADM, em Gerenciar curta (exibição externa), use Adicionar vídeo acessível individual; limite 30 MiB e publicação somente com autorização. O servidor remove a faixa sonora com FFmpeg, sem recodificar a imagem. O MP3 é o relógio mestre; confira se a duração e o início das duas mídias correspondem. O bucket privado deve aceitar `video/mp4`, além dos tipos atuais. O vídeo permanece independente da faixa ao vivo.
+
+### Download de mídia pelo ADM
+Em **Gerenciar curta → Baixar arquivos**, o administrador pode salvar o MP3 e o MP4 cadastrados separadamente. O download usa uma rota autenticada, sem cache, e nomes derivados do título do curta. O vídeo individual é a versão sem áudio armazenada após processamento; a faixa original descartada não é recuperável por este recurso. A mídia de reprodução pública continua disponível pelas rotas já existentes.

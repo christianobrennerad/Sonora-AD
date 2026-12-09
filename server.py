@@ -449,6 +449,21 @@ async def reorder(fid:str,req:Request):
 def listen():
     return render_page('visitor')
 
+@app.get('/api/admin/films/{fid}/download/{kind}')
+def download_film(fid:str,kind:str,req:Request):
+    auth(req)
+    if kind not in ('audio','video') or not re.fullmatch('[a-f0-9]{16}',fid):
+        raise HTTPException(404,'Arquivo não encontrado')
+    ext,mime=('mp3','audio/mpeg') if kind=='audio' else ('mp4','video/mp4')
+    name=f'{fid}-{kind}.{ext}'
+    with LOCK:
+        film=next((f for f in films if f['id']==fid),None)
+        if not film or film.get(kind)!='/media/'+name or not (DATA/name).is_file():
+            raise HTTPException(404,'Arquivo não disponível')
+        title=re.sub(r'[^\w .-]','_',film['title']).strip(' .')[:100] or 'curta'
+        suffix='audiodescricao' if kind=='audio' else ('video-sem-audio' if film.get('videoSilent') else 'video')
+        return FileResponse(DATA/name,media_type=mime,filename=f'{title}-{suffix}.{ext}',headers={'Cache-Control':'private, no-store'})
+
 @app.get('/media/{name}')
 def media(name:str):
     if not re.fullmatch('[a-f0-9]{16}-(video\\.mp4|audio\\.mp3)',name) or not (DATA/name).is_file(): raise HTTPException(404)
