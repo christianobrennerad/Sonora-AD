@@ -1,5 +1,5 @@
 import subprocess, shutil, asyncio, wave, math, struct, hashlib
-import os, time, json, secrets, socket, re, threading, io
+import os, time, json, secrets, socket, re, threading, io, logging
 from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import FastAPI, Request, HTTPException, WebSocket, WebSocketDisconnect
@@ -13,6 +13,8 @@ TOKEN=os.environ.get('CINE_TOKEN') or secrets.token_urlsafe(20)
 RECOVERY_REVISION=os.environ.get('SONORA_PASSWORD_RESET','1')
 LOCK=threading.RLock(); MAX={'video':500*1024**2,'audio':30*1024**2}
 app=FastAPI(title='Sonora AD')
+UPLOAD_LOG=logging.getLogger('uvicorn.error')
+VIDEO_PROCESS_LOCK=asyncio.Lock()
 PERSISTENCE=PersistentCatalog.from_env()
 try: films=json.loads((DATA/'films.json').read_text())
 except (OSError,ValueError): films=[]
@@ -321,6 +323,7 @@ async def upload(fid:str,kind:str,req:Request):
     auth(req)
     if kind not in MAX or not re.fullmatch('[a-f0-9]{16}',fid): raise HTTPException(400,'Arquivo inválido')
     limit=MAX[kind]
+    UPLOAD_LOG.info('Upload iniciado: %s %s',fid,kind)
     with LOCK:
         f=next((f for f in films if f['id']==fid),None)
         if not f: raise HTTPException(404,'Curta inexistente')
@@ -334,13 +337,16 @@ async def upload(fid:str,kind:str,req:Request):
                 if size>limit: raise HTTPException(413,'Arquivo muito grande')
                 out.write(chunk)
         if not size: raise HTTPException(400,'Arquivo vazio')
+        UPLOAD_LOG.info('Upload recebido: %s %s (%d bytes)',fid,kind,size)
         import asyncio
         length=None
         if kind=='video' and f.get('mode')=='external':
             if not f.get('audio'): raise HTTPException(400,'Cadastre a audiodescrição antes do vídeo individual.')
             silent=tmp.with_suffix('.silent.mp4')
             try:
-                await asyncio.to_thread(prepare_individual_video,tmp,silent,30*1024**2 if PERSISTENCE is not None else limit)
+                async with VIDEO_PROCESS_LOCK:
+                    await asyncio.to_thread(prepare_individual_video,tmp,silent,30*1024**2 if PERSISTENCE is not None else limit)
+                UPLOAD_LOG.info('Vídeo processado: %s (%d bytes)',fid,silent.stat().st_size)
                 length=await asyncio.to_thread(duration,silent,'video')
                 if length is None or silent.stat().st_size>(30*1024**2 if PERSISTENCE is not None else limit): raise HTTPException(422,'Vídeo sem áudio inválido ou muito grande.')
                 tmp.unlink(); silent.replace(tmp)
@@ -358,7 +364,14 @@ async def upload(fid:str,kind:str,req:Request):
                 except PersistenceError: raise HTTPException(503,'Falha ao proteger a mídia. Tente novamente.')
             commit_films([updated if item is f else item for item in films])
             tmp.replace(DATA/name); f=updated
+    except HTTPException as exc:
+        UPLOAD_LOG.warning('Upload rejeitado: %s %s (%d) %s',fid,kind,exc.status_code,exc.detail)
+        raise
+    except Exception:
+        UPLOAD_LOG.exception('Falha no upload: %s %s',fid,kind)
+        raise
     finally: tmp.unlink(missing_ok=True)
+    UPLOAD_LOG.info('Upload salvo: %s %s',fid,kind)
     return f
 @app.delete('/api/films/{fid}')
 def remove(fid:str,req:Request):
@@ -386,7 +399,7 @@ def prepare_individual_video(source,target,limit):
         if not math.isfinite(seconds) or not 0<seconds<=86400: raise ValueError()
         bitrate=min(3500000,int(limit*8*0.88/seconds))
         if bitrate<40000: raise ValueError()
-        subprocess.run(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-y','-i',str(source),'-map','0:v:0','-vf',"scale=w='min(1280,iw)':h=-2:force_original_aspect_ratio=decrease:force_divisible_by=2",'-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-b:v',str(bitrate),'-maxrate',str(bitrate),'-bufsize',str(bitrate*2),'-an','-sn','-dn','-map_metadata','-1','-movflags','+faststart',str(target)],check=True,timeout=300,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        subprocess.run(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-y','-threads','1','-i',str(source),'-map','0:v:0','-filter_threads','1','-vf',"scale=w='min(960,iw)':h='min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",'-c:v','libx264','-threads','1','-preset','ultrafast','-pix_fmt','yuv420p','-b:v',str(bitrate),'-maxrate',str(bitrate),'-bufsize',str(bitrate*2),'-an','-sn','-dn','-map_metadata','-1','-movflags','+faststart',str(target)],check=True,timeout=600,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         if target.stat().st_size>limit: raise ValueError()
     except (OSError,ValueError,KeyError,subprocess.SubprocessError) as exc:
         raise HTTPException(422,'Não foi possível converter o vídeo para MP4 dentro do limite de armazenamento. Tente um vídeo menor.') from exc
