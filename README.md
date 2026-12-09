@@ -439,3 +439,6 @@ Na página inicial ou em `/ouvir`, selecione **Assistir aos curtas individualmen
 
 ### Download de mídia pelo ADM
 Em **Gerenciar curta → Baixar arquivos**, o administrador pode salvar o MP3 e o MP4 cadastrados separadamente. O download usa uma rota autenticada, sem cache, e nomes derivados do título do curta. O vídeo individual é a versão sem áudio armazenada após processamento; a faixa original descartada não é recuperável por este recurso. A mídia de reprodução pública continua disponível pelas rotas já existentes.
+
+### Velocidade da audiodescrição individual
+O visitante pode escolher 0,5×, 0,75×, 1×, 1,25×, 1,5×, 1,75× ou 2×, restaurar 1× e manter a preferência local no dispositivo. A imagem acompanha a velocidade do MP3; a preservação do tom da voz depende do navegador. A sessão ao vivo permanece em 1×, sem alterar as preferências independentes de leitura e Iris.

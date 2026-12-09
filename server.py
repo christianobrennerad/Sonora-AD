@@ -499,7 +499,7 @@ def address(req:Request):
 @app.middleware('http')
 async def page_cache(req,call_next):
     response=await call_next(req)
-    if req.url.path in ('/','/admin','/sw.js') or req.url.path.startswith('/api/') or req.url.path.endswith('.html') or req.url.path in ('/app.js','/style.css'): response.headers['Cache-Control']='no-store'
+    if req.url.path in ('/','/admin','/sw.js') or req.url.path.startswith('/api/') or req.url.path.endswith('.html') or req.url.path in ('/app.js','/style.css','/individual.js'): response.headers['Cache-Control']='no-store'
     response.headers.setdefault('X-Content-Type-Options','nosniff')
     response.headers.setdefault('Referrer-Policy','strict-origin-when-cross-origin')
     response.headers.setdefault('X-Frame-Options','DENY')

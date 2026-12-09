@@ -14,3 +14,25 @@ test('individual catalog is separate from live controls',async({page})=>{
  await expect(page.locator('#individualVideo')).toBeHidden();
  expect(calls).toEqual(['GET /api/state']);
 });
+
+test('individual playback rate is adjustable, synchronized and saved locally',async({page})=>{
+ await page.route('**/api/state',route=>route.fulfill({json:{films:[{id:'0123456789abcdef',title:'Teste velocidade',mode:'external',audio:'/media/0123456789abcdef-audio.mp3',video:'/media/0123456789abcdef-video.mp4'}]}}));
+ await page.route('**/media/**',route=>route.fulfill({status:404,body:''}));
+ await page.goto('/individual.html');
+ await page.getByRole('button',{name:'Assistir com audiodescrição: Teste velocidade'}).click();
+ const rate=page.getByLabel('Velocidade da audiodescrição',{exact:true});
+ await expect(rate).toHaveValue('1');
+ await rate.selectOption('0.75');
+ await expect(page.locator('#individualAudio')).toHaveJSProperty('playbackRate',0.75);
+ await expect(page.locator('#individualVideo')).toHaveJSProperty('playbackRate',0.75);
+ await rate.selectOption('1.5');
+ await expect(page.locator('#individualAudio')).toHaveJSProperty('playbackRate',1.5);
+ await expect(page.locator('#individualVideo')).toHaveJSProperty('playbackRate',1.5);
+ await page.reload();
+ await page.getByRole('button',{name:'Ouvir audiodescrição: Teste velocidade'}).click();
+ await expect(rate).toHaveValue('1.5');
+ await expect(page.locator('#individualAudio')).toHaveJSProperty('playbackRate',1.5);
+ await page.getByRole('button',{name:'Restaurar velocidade normal'}).click();
+ await expect(rate).toHaveValue('1');
+ await expect(page.locator('#individualAudio')).toHaveJSProperty('playbackRate',1);
+});
