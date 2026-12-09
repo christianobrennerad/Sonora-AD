@@ -1,0 +1,15 @@
+'use strict';
+const el=id=>document.getElementById(id);
+const video=el('individualVideo'),audio=el('individualAudio'),list=el('catalog'),panel=el('individualPlayer');
+let active=null,previous=null,requestId=0;
+function status(t){el('status').textContent=t}
+function stop(){for(const m of [video,audio]){m.pause();m.removeAttribute('src');m.load();m.hidden=true}active=null}
+function source(f,k){const path=f[k],ext=k==='video'?'mp4':'mp3';if(typeof path!=='string'||!new RegExp('^/media/[a-f0-9]{16}-'+k+'\\.'+ext+'$').test(path))return '';return path+(f[k+'Object']?'?v='+encodeURIComponent(f[k+'Object']):'')}
+function select(f,k,button){stop();previous=button;panel.hidden=false;el('selectedTitle').textContent=f.title;el('synopsis').textContent=[f.introduction?.synopsis,f.introduction?.warning&&'Aviso de conteúdo: '+f.introduction.warning].filter(Boolean).join(' — ');el('mediaNote').textContent=k==='video'?'Vídeo com audiodescrição integrada.':'Somente áudio: vídeo não selecionado.';el('playerStatus').textContent='Use os controles do reprodutor para iniciar.';active=k==='video'?video:audio;active.src=source(f,k);active.hidden=false;el('selectedTitle').focus()}
+async function load(){const id=++requestId;status('Carregando programação…');try{const r=await fetch('/api/state',{cache:'no-store'});if(!r.ok)throw Error();const s=await r.json();if(id!==requestId)return;const items=[];for(const f of s.films){const a=source(f,'audio'),v=f.mode==='external'&&source(f,'video');const li=document.createElement('li'),title=document.createElement('h2');title.textContent=f.title;li.append(title);for(const [kind,available,label] of [['video',v,'Assistir com audiodescrição'],['audio',a,'Ouvir audiodescrição']]){if(!available)continue;const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('aria-label',label+': '+f.title);b.onclick=()=>select(f,kind,b);li.append(b)}if(!v){const p=document.createElement('p');p.textContent='Vídeo individual ainda não disponível.';li.append(p)}if(a||v)items.push(li)}list.replaceChildren(...items);status(items.length?items.length+' curtas disponíveis para ouvir ou assistir.':'Nenhum curta disponível.')}catch{if(id===requestId)status('Não foi possível carregar o catálogo. Tente atualizar.')}} 
+for(const m of [video,audio]){m.addEventListener('error',()=>{if(active===m)el('playerStatus').textContent='Falha ao carregar a mídia. Verifique a conexão e selecione o curta novamente.'});m.addEventListener('ended',()=>{if(active===m)el('playerStatus').textContent='Fim do curta.'})}
+el('restart').onclick=()=>{if(active){active.currentTime=0;active.play().catch(()=>{el('playerStatus').textContent='Use o botão de reprodução do player.'})}};
+el('back').onclick=()=>{stop();panel.hidden=true;(previous?.isConnected?previous:el('reload')).focus()};
+el('reload').onclick=()=>{stop();panel.hidden=true;load()};
+el('theme').onclick=()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'};
+window.addEventListener('pagehide',stop);load();

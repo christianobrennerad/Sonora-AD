@@ -432,3 +432,7 @@ Projeto independente em desenvolvimento e validação acadêmica. © 2026.
 ## Política de QA e bugs
 
 Consulte [a política obrigatória](docs/POLITICA_QA.md), [o modelo de bug report](docs/bugs/TEMPLATE.md) e [o mapa de ocorrências](docs/bugs/map.json). A CI gera `artifacts/BUG_REPORT.md` e `artifacts/ocorrencias.json`; vincule IDs OCC aos bugs confirmados no mapa e registre retestes. Os testes usam servidor local isolado; não exigem proxy pessoal. Configuração de rede opcional deve vir do ambiente, nunca de credenciais no Git. Não execute testes de escrita contra produção.
+
+
+### Sessão individual
+Na página inicial ou em `/ouvir`, selecione **Assistir aos curtas individualmente**. O catálogo oferece audiodescrição em MP3 e, quando publicado, MP4 com som original e audiodescrição já mixados. A sessão individual não altera o relógio da mostra. No ADM, em Gerenciar curta (exibição externa), use Adicionar vídeo acessível individual; limite 30 MiB e publicação somente com autorização. O bucket privado deve aceitar `video/mp4`, além dos tipos atuais. O vídeo permanece independente da faixa ao vivo.

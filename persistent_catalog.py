@@ -1,4 +1,4 @@
-"""Private Supabase persistence for the Sonora AD audio-only catalog.
+"""Private Supabase persistence for the Sonora AD audio and accessible-video catalog.
 
 The server is the only holder of the secret. No browser credentials.
 """
@@ -10,7 +10,7 @@ import urllib.request
 import urllib.error
 from datetime import datetime, timezone
 
-MEDIA_RE = re.compile(r"[a-f0-9]{16}-audio(?:-[a-f0-9]{64})?\.mp3\Z")
+MEDIA_RE = re.compile(r"[a-f0-9]{16}-(?:audio(?:-[a-f0-9]{64})?\.mp3|video(?:-[a-f0-9]{64})?\.mp4)\Z")
 
 class PersistenceError(RuntimeError):
     pass
@@ -70,22 +70,25 @@ class PersistentCatalog:
 
     def upload(self, name, source):
         if source.stat().st_size > 30*1024**2:
-            raise PersistenceError("Audio too large")
+            raise PersistenceError("Media too large")
+        if not MEDIA_RE.fullmatch(name):
+            raise PersistenceError("Invalid media name")
         data = source.read_bytes()
         if not data:
-            raise PersistenceError("Empty audio")
+            raise PersistenceError("Empty media")
         digest = hashlib.sha256(data).hexdigest()
-        version = name.removesuffix(".mp3") + "-" + digest + ".mp3"
-        self.request(self.media_path(version), "POST", data, "audio/mpeg", {"x-upsert":"true"})
+        stem, ext = name.rsplit(".", 1)
+        version = stem + "-" + digest + "." + ext
+        self.request(self.media_path(version), "POST", data, "video/mp4" if ext == "mp4" else "audio/mpeg", {"x-upsert":"true"})
         return version
 
     def restore(self, name, target):
         path = self.media_path(name).replace("/object/", "/object/authenticated/", 1)
         data = self.request(path)
         if not data or len(data)>30*1024**2:
-            raise PersistenceError("Invalid stored audio")
-        if len(name) > 40 and hashlib.sha256(data).hexdigest() != name.rsplit("-", 1)[1].removesuffix(".mp3"):
-            raise PersistenceError("Stored audio checksum mismatch")
+            raise PersistenceError("Invalid stored media")
+        if len(name) > 40 and hashlib.sha256(data).hexdigest() != name.rsplit("-", 1)[1].rsplit(".", 1)[0]:
+            raise PersistenceError("Stored media checksum mismatch")
         tmp = target.with_suffix(".restore.tmp")
         tmp.write_bytes(data)
         tmp.replace(target)

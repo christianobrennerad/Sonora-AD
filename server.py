@@ -31,23 +31,24 @@ def restore_catalog():
         return
     remote = PERSISTENCE.read()
     if remote is None:
-        if any(f.get('video') for f in films):
-            raise PersistenceError('Persistent mode supports external projection only')
         for f in films:
-            if f.get('audio'):
-                name=Path(f['audio']).name
-                f['audioObject']=PERSISTENCE.upload(name,DATA/name)
+            for kind in ('audio','video'):
+                if f.get(kind):
+                    name=Path(f[kind]).name
+                    f[kind+'Object']=PERSISTENCE.upload(name,DATA/name)
         PERSISTENCE.write(films,event_program())
         return
     restored=remote['films']
     for f in restored:
-        if f.get('video'):
-            raise PersistenceError('Unsupported video in persistent catalog')
-        if f.get('audio'):
-            name=Path(f['audio']).name
-            if f['audio']!='/media/'+name or not re.fullmatch(r'[a-f0-9]{16}-audio\.mp3',name):
-                raise PersistenceError('Invalid catalog audio path')
-            PERSISTENCE.restore(f.get('audioObject',name), DATA/name)
+        for kind,ext in (('audio','mp3'),('video','mp4')):
+            if f.get(kind):
+                name=Path(f[kind]).name
+                if name!=f['id']+'-'+kind+'.'+ext or f[kind]!='/media/'+name or not re.fullmatch(r'[a-f0-9]{16}-(audio\.mp3|video\.mp4)',name):
+                    raise PersistenceError('Invalid catalog media path')
+                obj=f.get(kind+'Object',name)
+                if not re.fullmatch(re.escape(name.rsplit('.',1)[0])+r'(?:-[a-f0-9]{64})?\.'+ext,obj):
+                    raise PersistenceError('Invalid catalog media object')
+                PERSISTENCE.restore(obj, DATA/name)
     films[:]=restored
     for path,value in ((DATA/'films.json',films),(EVENT_PROGRAM_FILE,remote['event_program'])):
         tmp=path.with_suffix('.restore.tmp')
@@ -258,10 +259,10 @@ def public_page(req:Request):
 def snapshot(now=None):
     now=time.time() if now is None else now
     with LOCK:
-        s=state.copy(); s['position']=max(0,s['position']+(now-s['updated'] if s['playing'] else 0)); s['serverTime']=now; s['position']=min(s['position'],next(((f.get('videoDuration') or f.get('audioDuration') or 86400) for f in films if f['id']==s['film']),86400));
+        s=state.copy(); s['position']=max(0,s['position']+(now-s['updated'] if s['playing'] else 0)); s['serverTime']=now; s['position']=min(s['position'],next((((f.get('audioDuration') if f.get('mode')=='external' else f.get('videoDuration')) or f.get('audioDuration') or 86400) for f in films if f['id']==s['film']),86400));
         if now-state['updated']>15: s['playing']=False
         if not s['playing'] and state['playing'] and now-state['updated']>15: s['position']=min(s['position'],state['position']+15)
-        limit=next((f.get('videoDuration') or f.get('audioDuration') for f in films if f['id']==s['film']),None)
+        limit=next(((f.get('audioDuration') if f.get('mode')=='external' else f.get('videoDuration')) or f.get('audioDuration') for f in films if f['id']==s['film']),None)
         if limit and s['position']>=limit: s['playing']=False
         s['films']=[f.copy() for f in films]; s['eventProgram']=event_program(); return s
 @app.get('/api/state')
@@ -319,7 +320,7 @@ async def add(req:Request):
 async def upload(fid:str,kind:str,req:Request):
     auth(req)
     if kind not in MAX or not re.fullmatch('[a-f0-9]{16}',fid): raise HTTPException(400,'Arquivo inválido')
-    if PERSISTENCE is not None and kind!='audio': raise HTTPException(400,'Armazenamento permanente disponível somente para áudio.')
+    limit=30*1024**2 if PERSISTENCE is not None else MAX[kind]
     with LOCK:
         f=next((f for f in films if f['id']==fid),None)
         if not f: raise HTTPException(404,'Curta inexistente')
@@ -329,7 +330,7 @@ async def upload(fid:str,kind:str,req:Request):
         with tmp.open('wb') as out:
             async for chunk in req.stream():
                 size+=len(chunk)
-                if size>MAX[kind]: raise HTTPException(413,'Arquivo muito grande')
+                if size>limit: raise HTTPException(413,'Arquivo muito grande')
                 out.write(chunk)
         if not size: raise HTTPException(400,'Arquivo vazio')
         import asyncio
@@ -340,8 +341,8 @@ async def upload(fid:str,kind:str,req:Request):
             if f not in films: raise HTTPException(404,'Curta removido durante o envio')
             updated=dict(f); updated[kind]='/media/'+name; updated[kind+'Duration']=length
             if PERSISTENCE is not None:
-                try: updated['audioObject']=PERSISTENCE.upload(name,tmp)
-                except PersistenceError: raise HTTPException(503,'Falha ao proteger o áudio. Tente novamente.')
+                try: updated[kind+'Object']=PERSISTENCE.upload(name,tmp)
+                except PersistenceError: raise HTTPException(503,'Falha ao proteger a mídia. Tente novamente.')
             commit_films([updated if item is f else item for item in films])
             tmp.replace(DATA/name); f=updated
     finally: tmp.unlink(missing_ok=True)
@@ -618,7 +619,7 @@ async def iris_ask(req:Request):
     history=b.get('history',[])
     if not isinstance(history,list): history=[]
     history=[{'role':m['role'],'content':m['content'][:500]} for m in history[-6:] if isinstance(m,dict) and m.get('role') in ('user','assistant') and isinstance(m.get('content'),str)]
-    context={'event':current['eventProgram']['title'][:200],'program':current['eventProgram']['text'][:3500],'works':[{'title':f['title'][:150],'duration':f.get('videoDuration') or f.get('audioDuration')} for f in current['films'][:30]],'current':next((f['title'] for f in current['films'] if f['id']==current['film']),None),'playing':current['playing'],'ended':current['ended']}
+    context={'event':current['eventProgram']['title'][:200],'program':current['eventProgram']['text'][:3500],'works':[{'title':f['title'][:150],'duration':(f.get('audioDuration') if f.get('mode')=='external' else f.get('videoDuration')) or f.get('audioDuration')} for f in current['films'][:30]],'current':next((f['title'] for f in current['films'] if f['id']==current['film']),None),'playing':current['playing'],'ended':current['ended']}
     now=time.monotonic(); ip=req.client.host if req.client else 'unknown'
     with LOCK:
         iris_window[:]=[t for t in iris_window if now-t<3600]

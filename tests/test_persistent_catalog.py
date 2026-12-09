@@ -42,3 +42,23 @@ def test_catalog_roundtrip(monkeypatch):
 def test_reject_unsafe_media_path():
     store=PersistentCatalog("https://example.supabase.co","test-key")
     with pytest.raises(PersistenceError): store.media_path("../secret")
+
+
+def test_versioned_video_restore(tmp_path, monkeypatch):
+    store=PersistentCatalog("https://example.supabase.co","test-key")
+    saved={}
+    def request(path, method="GET", data=None, mime="application/json", headers=None):
+        name=path.rsplit("/",1)[-1]
+        if method=="POST":
+            assert mime=="video/mp4"
+            saved[name]=data
+            return b""
+        return saved[name]
+    monkeypatch.setattr(store,"request",request)
+    original=tmp_path/"video.mp4"
+    original.write_bytes(b"example video")
+    name=store.upload("0123456789abcdef-video.mp4",original)
+    assert name.endswith(".mp4")
+    target=tmp_path/"restored.mp4"
+    store.restore(name,target)
+    assert target.read_bytes()==original.read_bytes()
