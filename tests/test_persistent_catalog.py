@@ -62,3 +62,56 @@ def test_versioned_video_restore(tmp_path, monkeypatch):
     target=tmp_path/"restored.mp4"
     store.restore(name,target)
     assert target.read_bytes()==original.read_bytes()
+
+
+def test_video_storage_fast_path_preserves_private_policy(monkeypatch):
+    store=PersistentCatalog("https://example.supabase.co","test-key")
+    mib=1024**2
+    bucket={"public":False,"file_size_limit":30*mib,"allowed_mime_types":["video/mp4","audio/mpeg"]}
+    writes=[]
+    def request(path,method="GET",data=None,**kwargs):
+        assert path=="/storage/v1/bucket/sonora-media"
+        if method=="PUT":
+            payload=json.loads(data)
+            writes.append(payload)
+            bucket.update(payload)
+        return json.dumps(bucket).encode()
+    monkeypatch.setattr(store,"request",request)
+    assert store.video_limit(34*mib)==45*mib
+    assert writes==[{"public":False,"file_size_limit":45*mib,"allowed_mime_types":["video/mp4","audio/mpeg"]}]
+    assert store.video_limit(36*mib)==45*mib
+    assert len(writes)==1
+    assert store.media_limit("video.mp4")==45*mib
+    assert store.media_limit("audio.mp3")==30*mib
+
+
+def test_video_storage_limit_fallback(monkeypatch):
+    store=PersistentCatalog("https://example.supabase.co","test-key")
+    mib=1024**2
+    calls=[]
+    def request(path,method="GET",data=None,**kwargs):
+        calls.append(method)
+        if method=="PUT":
+            raise PersistenceError("Global cap")
+        return json.dumps({"public":False,"file_size_limit":30*mib,"allowed_mime_types":["video/mp4"]}).encode()
+    monkeypatch.setattr(store,"request",request)
+    assert store.video_limit(25*mib)==30*mib
+    assert store.video_limit(60*mib)==30*mib
+    assert not calls
+    assert store.video_limit(34*mib)==30*mib
+    assert calls==["GET","PUT"]
+
+
+def test_video_storage_never_changes_public_or_custom_policy(monkeypatch):
+    store=PersistentCatalog("https://example.supabase.co","test-key")
+    mib=1024**2
+    for policy in [
+        {"public":True,"file_size_limit":30*mib,"allowed_mime_types":["video/mp4"]},
+        {"public":False,"file_size_limit":20*mib,"allowed_mime_types":["video/mp4"]},
+        {"public":False,"file_size_limit":30*mib,"allowed_mime_types":["audio/mpeg"]},
+    ]:
+        def request(path,method="GET",data=None,**kwargs):
+            assert method=="GET"
+            return json.dumps(policy).encode()
+        monkeypatch.setattr(store,"request",request)
+        assert store.video_limit(34*mib)==30*mib
