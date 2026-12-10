@@ -11,7 +11,8 @@ ROOT=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('CINE_DATA',ROOT/'data')); DATA.mkdir(parents=True,exist_ok=True)
 TOKEN=os.environ.get('CINE_TOKEN') or secrets.token_urlsafe(20)
 RECOVERY_REVISION=os.environ.get('SONORA_PASSWORD_RESET','1')
-LOCK=threading.RLock(); MAX={'video':500*1024**2,'audio':30*1024**2}
+LOCK=threading.RLock(); MAX={'video':1024**3,'audio':30*1024**2}
+VIDEO_TEMP_RESERVE=128*1024**2
 app=FastAPI(title='Sonora AD')
 UPLOAD_LOG=logging.getLogger('uvicorn.error')
 VIDEO_PROCESS_LOCK=asyncio.Lock()
@@ -323,6 +324,12 @@ async def upload(fid:str,kind:str,req:Request):
     auth(req)
     if kind not in MAX or not re.fullmatch('[a-f0-9]{16}',fid): raise HTTPException(400,'Arquivo inválido')
     limit=MAX[kind]
+    declared=req.headers.get('content-length')
+    if declared is not None:
+        try: declared=int(declared)
+        except ValueError: raise HTTPException(400,'Tamanho de arquivo inválido.')
+        if declared<0: raise HTTPException(400,'Tamanho de arquivo inválido.')
+        if declared>limit: raise HTTPException(413,'Arquivo muito grande: máximo de 1 GB para vídeo e 30 MiB para MP3.')
     UPLOAD_LOG.info('Upload iniciado: %s %s',fid,kind)
     with LOCK:
         f=next((f for f in films if f['id']==fid),None)
@@ -331,10 +338,17 @@ async def upload(fid:str,kind:str,req:Request):
         if kind=='video' and f.get('mode')=='external' and not f.get('audio'): raise HTTPException(400,'Cadastre a audiodescrição antes do vídeo individual.')
     ext='mp4' if kind=='video' else 'mp3'; name=f'{fid}-{kind}.{ext}'; tmp=DATA/(name+'.'+secrets.token_hex(4)+'.tmp'); size=0
     try:
+        if kind=='video' and declared is not None and shutil.disk_usage(DATA).free<declared+VIDEO_TEMP_RESERVE:
+            raise HTTPException(507,'Espaço temporário insuficiente no servidor. Tente um vídeo menor.')
+        checked=0
         with tmp.open('wb') as out:
             async for chunk in req.stream():
                 size+=len(chunk)
-                if size>limit: raise HTTPException(413,'Arquivo muito grande')
+                if size>limit: raise HTTPException(413,'Arquivo muito grande: máximo de 1 GB para vídeo e 30 MiB para MP3.')
+                if kind=='video' and (checked==0 or size-checked>=16*1024**2):
+                    if shutil.disk_usage(DATA).free<len(chunk)+VIDEO_TEMP_RESERVE:
+                        raise HTTPException(507,'Espaço temporário insuficiente no servidor. Tente um vídeo menor.')
+                    checked=size
                 out.write(chunk)
         if not size: raise HTTPException(400,'Arquivo vazio')
         UPLOAD_LOG.info('Upload recebido: %s %s (%d bytes)',fid,kind,size)
@@ -343,10 +357,19 @@ async def upload(fid:str,kind:str,req:Request):
         keep_original_audio = kind=='video' and fid=='a9b80468f825f937'
         if keep_original_audio:
             output_limit=await asyncio.to_thread(PERSISTENCE.video_limit,size) if PERSISTENCE is not None else limit
-            if size>output_limit: raise HTTPException(413,'Contra a corrente: envie um MP4 H.264 com áudio AAC dentro do limite de armazenamento, sem remover o som.')
             length=await asyncio.to_thread(duration,tmp,'video')
-            if length is None or not await asyncio.to_thread(has_aac_audio,tmp):
-                raise HTTPException(422,'Contra a corrente: é necessário um MP4 H.264 com áudio AAC.')
+            if size>output_limit or length is None:
+                converted=tmp.with_suffix('.with-audio.mp4')
+                try:
+                    async with VIDEO_PROCESS_LOCK:
+                        await asyncio.to_thread(prepare_individual_video,tmp,converted,output_limit,True)
+                    length=await asyncio.to_thread(duration,converted,'video')
+                    if length is None or not await asyncio.to_thread(has_aac_audio,converted):
+                        raise HTTPException(422,'Contra a corrente: não foi possível manter o áudio do vídeo.')
+                    tmp.unlink(); converted.replace(tmp)
+                finally: converted.unlink(missing_ok=True)
+            elif not await asyncio.to_thread(has_aac_audio,tmp):
+                raise HTTPException(422,'Contra a corrente: é necessário um MP4 com áudio AAC.')
         elif kind=='video' and f.get('mode')=='external':
             if not f.get('audio'): raise HTTPException(400,'Cadastre a audiodescrição antes do vídeo individual.')
             silent=tmp.with_suffix('.silent.mp4')
@@ -400,25 +423,38 @@ def has_aac_audio(path):
     except (OSError,ValueError,TypeError,subprocess.SubprocessError):
         return False
 
-def prepare_individual_video(source,target,limit):
-    # Prefer lossless remux; transcode only if incompatible or oversized.
-    try:
-        strip_video_audio(source,target)
-        if target.stat().st_size<=limit and duration(target,'video') is not None:
-            return
-    except HTTPException:
-        pass
+def prepare_individual_video(source,target,limit,preserve_audio=False):
+    # Avoid writing another huge temporary file just to discover it is oversized.
+    source_size=source.stat().st_size
+    if source_size<=limit*2 and not preserve_audio:
+        try:
+            strip_video_audio(source,target)
+            if target.stat().st_size<=limit and duration(target,'video') is not None:
+                return
+        except HTTPException:
+            pass
     target.unlink(missing_ok=True)
     try:
+        if shutil.disk_usage(target.parent).free<limit+VIDEO_TEMP_RESERVE:
+            raise HTTPException(507,'Espaço temporário insuficiente para converter o vídeo.')
         raw=subprocess.check_output(['ffprobe','-v','error','-show_format','-of','json',str(source)],timeout=15)
         seconds=float(json.loads(raw)['format']['duration'])
         if not math.isfinite(seconds) or not 0<seconds<=86400: raise ValueError()
-        bitrate=min(3500000,int(limit*8*0.88/seconds))
+        audio_rate=64000 if preserve_audio else 0
+        bitrate=min(3500000,int(limit*8*0.85/seconds)-audio_rate)
         if bitrate<40000: raise ValueError()
-        subprocess.run(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-y','-threads','1','-i',str(source),'-map','0:v:0','-filter_threads','1','-vf',"scale=w='min(960,iw)':h='min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",'-c:v','libx264','-threads','1','-preset','ultrafast','-pix_fmt','yuv420p','-b:v',str(bitrate),'-maxrate',str(bitrate),'-bufsize',str(bitrate*2),'-an','-sn','-dn','-map_metadata','-1','-movflags','+faststart',str(target)],check=True,timeout=600,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        if target.stat().st_size>limit: raise ValueError()
+        # Free-tier CPU: use a smaller frame for large originals and cap frame rate.
+        edge=640 if source_size>100*1024**2 else 960
+        vf=f"fps=fps=24:round=near,scale=w='min({edge},iw)':h='min({edge},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+        audio_args=['-map','0:a:0','-c:a','aac','-b:a',str(audio_rate),'-ac','2'] if preserve_audio else ['-an']
+        subprocess.run(['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-y','-threads','1','-i',str(source),'-map','0:v:0','-filter_threads','1','-vf',vf,'-c:v','libx264','-threads','1','-preset','ultrafast','-pix_fmt','yuv420p','-b:v',str(bitrate),'-maxrate',str(bitrate),'-bufsize',str(bitrate*2),*audio_args,'-sn','-dn','-map_metadata','-1','-movflags','+faststart',str(target)],check=True,timeout=1800,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        if target.stat().st_size>limit or duration(target,'video') is None or (preserve_audio and not has_aac_audio(target)):
+            raise ValueError()
+    except subprocess.TimeoutExpired as exc:
+        UPLOAD_LOG.warning('Conversão de vídeo excedeu o limite de processamento')
+        raise HTTPException(422,'A conversão excedeu o tempo limite. Envie um MP4 H.264 otimizado.') from exc
     except (OSError,ValueError,KeyError,subprocess.SubprocessError) as exc:
-        raise HTTPException(422,'Não foi possível converter o vídeo para MP4 dentro do limite de armazenamento. Tente um vídeo menor.') from exc
+        raise HTTPException(422,'Não foi possível converter o vídeo para MP4 dentro do limite de armazenamento. Envie um MP4 H.264 otimizado.') from exc
 
 def strip_video_audio(source,target):
     try:
