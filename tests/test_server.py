@@ -372,3 +372,59 @@ def test_large_contra_corrente_conversion_keeps_audio(monkeypatch,tmp_path):
     assert response.status_code==200
     assert calls==[True]
     assert response.json()['videoSilent'] is False
+
+
+def test_ready_silent_video_bypasses_busy_conversion_queue(monkeypatch,tmp_path):
+    fid='528cf92352e2d0cc'
+    monkeypatch.setattr(server,'films',[{'id':fid,'title':'MARIAS','mode':'external','audio':'/media/'+fid+'-audio.mp3'}])
+    monkeypatch.setattr(server,'DATA',tmp_path)
+    monkeypatch.setattr(server,'PERSISTENCE',None)
+    monkeypatch.setattr(server,'auth',lambda req:None)
+    monkeypatch.setattr(server,'state',{'film':None})
+    monkeypatch.setattr(server,'VIDEO_UPLOAD_COMMITTED',{})
+    monkeypatch.setattr(server,'ready_silent_video',lambda path:226.0)
+    class BusyQueue:
+        async def __aenter__(self):
+            pytest.fail('A ready MP4 must never enter the conversion queue')
+        async def __aexit__(self,*args):
+            return False
+    monkeypatch.setattr(server,'VIDEO_PROCESS_LOCK',BusyQueue())
+    response=c.put('/api/films/'+fid+'/video',content=b'test-media')
+    assert response.status_code==200
+    assert response.json()['videoSilent'] is True
+    assert response.json()['videoDuration']==226.0
+    assert (tmp_path/(fid+'-video.mp4')).read_bytes()==b'test-media'
+    assert fid in server.VIDEO_UPLOAD_COMMITTED
+
+
+def test_ready_video_probe_rejects_audio_and_incompatible_formats(monkeypatch,tmp_path):
+    import json
+    info={'streams':[{'codec_type':'video','codec_name':'h264','pix_fmt':'yuv420p'}],
+          'format':{'format_name':'mov,mp4,m4a,3gp,3g2,mj2','duration':'226','tags':{'major_brand':'isom'}}}
+    monkeypatch.setattr(server.subprocess,'check_output',lambda *a,**kw:json.dumps(info).encode())
+    assert server.ready_silent_video(tmp_path/'ready.mp4')==226
+    info['streams'].append({'codec_type':'audio','codec_name':'aac'})
+    assert server.ready_silent_video(tmp_path/'ready.mp4') is None
+    info['streams'].pop()
+    info['streams'][0]['codec_name']='hevc'
+    assert server.ready_silent_video(tmp_path/'ready.mp4') is None
+    info['streams'][0]['codec_name']='h264'
+    info['format']['tags']['major_brand']='qt  '
+    assert server.ready_silent_video(tmp_path/'ready.mp4') is None
+
+
+def test_stale_upload_cannot_replace_newer_video(monkeypatch,tmp_path):
+    fid='528cf92352e2d0cc'
+    original={'id':fid,'title':'MARIAS','mode':'external','audio':'/media/'+fid+'-audio.mp3','video':'/media/'+fid+'-video.mp4'}
+    monkeypatch.setattr(server,'films',[original])
+    monkeypatch.setattr(server,'DATA',tmp_path)
+    monkeypatch.setattr(server,'PERSISTENCE',None)
+    monkeypatch.setattr(server,'auth',lambda req:None)
+    monkeypatch.setattr(server,'state',{'film':None})
+    monkeypatch.setattr(server,'VIDEO_UPLOAD_COMMITTED',{fid:10**30})
+    monkeypatch.setattr(server,'ready_silent_video',lambda path:226.0)
+    target=tmp_path/(fid+'-video.mp4')
+    target.write_bytes(b'newer')
+    response=c.put('/api/films/'+fid+'/video',content=b'test-media')
+    assert response.status_code==409
+    assert target.read_bytes()==b'newer'
