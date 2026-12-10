@@ -308,3 +308,25 @@ def test_admin_download_media():
         assert c.get(f'/api/admin/films/{fid}/download/other',headers=h).status_code==404
     finally:
         c.delete(f'/api/films/{fid}',headers=h)
+
+
+def test_contra_corrente_preserves_embedded_audio(monkeypatch,tmp_path):
+    fid='a9b80468f825f937'
+    original={'id':fid,'title':'Contra a corrente','mode':'external','audio':'/media/'+fid+'-audio.mp3'}
+    monkeypatch.setattr(server,'films',[original])
+    monkeypatch.setattr(server,'DATA',tmp_path)
+    monkeypatch.setattr(server,'PERSISTENCE',None)
+    monkeypatch.setattr(server,'auth',lambda req:None)
+    monkeypatch.setattr(server,'has_aac_audio',lambda path:True)
+    monkeypatch.setattr(server,'state',{'film':None})
+    def unexpected(*args):
+        pytest.fail('The original audio must not be stripped')
+    monkeypatch.setattr(server,'prepare_individual_video',unexpected)
+    response=c.put('/api/films/'+fid+'/video',content=b'test-media')
+    assert response.status_code==200
+    assert response.json()['videoSilent'] is False
+    assert (tmp_path/(fid+'-video.mp4')).read_bytes()==b'test-media'
+    monkeypatch.setattr(server,'has_aac_audio',lambda path:False)
+    response=c.put('/api/films/'+fid+'/video',content=b'test-media')
+    assert response.status_code==422
+    assert (tmp_path/(fid+'-video.mp4')).read_bytes()==b'test-media'
