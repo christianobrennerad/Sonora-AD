@@ -68,8 +68,44 @@ class PersistentCatalog:
             raise PersistenceError("Unsupported persistent media name")
         return "/storage/v1/object/" + self.bucket + "/" + name
 
+    def video_limit(self, source_size):
+        """Use the private bucket's larger fast path for medium-size videos.
+
+        Only expand the original 30 MiB bucket policy, never its visibility
+        or allowed content types. If Storage refuses, keep the old limit.
+        """
+        fallback = 30 * 1024**2
+        maximum = 45 * 1024**2
+        if source_size <= fallback or source_size > maximum:
+            return fallback
+        if self.bucket != "sonora-media":
+            return fallback
+        path = "/storage/v1/bucket/" + self.bucket
+        try:
+            bucket = json.loads(self.request(path))
+            allowed = bucket.get("allowed_mime_types")
+            if bucket.get("public") is not False or not isinstance(allowed, list) or "video/mp4" not in allowed:
+                return fallback
+            current = bucket.get("file_size_limit")
+            if isinstance(current, int) and current >= maximum:
+                return maximum
+            if current != fallback:
+                return fallback
+            payload = json.dumps({"public": False, "allowed_mime_types": allowed, "file_size_limit": maximum}).encode()
+            self.request(path, "PUT", payload)
+            verified = json.loads(self.request(path))
+            if verified.get("public") is False and verified.get("file_size_limit") == maximum and verified.get("allowed_mime_types") == allowed:
+                return maximum
+        except (PersistenceError, ValueError, TypeError, AttributeError):
+            pass
+        return fallback
+
+    @staticmethod
+    def media_limit(name):
+        return (45 if name.endswith(".mp4") else 30) * 1024**2
+
     def upload(self, name, source):
-        if source.stat().st_size > 30*1024**2:
+        if source.stat().st_size > self.media_limit(name):
             raise PersistenceError("Media too large")
         if not MEDIA_RE.fullmatch(name):
             raise PersistenceError("Invalid media name")
@@ -85,7 +121,7 @@ class PersistentCatalog:
     def restore(self, name, target):
         path = self.media_path(name).replace("/object/", "/object/authenticated/", 1)
         data = self.request(path)
-        if not data or len(data)>30*1024**2:
+        if not data or len(data)>self.media_limit(name):
             raise PersistenceError("Invalid stored media")
         if len(name) > 40 and hashlib.sha256(data).hexdigest() != name.rsplit("-", 1)[1].rsplit(".", 1)[0]:
             raise PersistenceError("Stored media checksum mismatch")
