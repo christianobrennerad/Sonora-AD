@@ -36,3 +36,19 @@ test('individual playback rate is adjustable, synchronized and saved locally',as
  await expect(rate).toHaveValue('1');
  await expect(page.locator('#individualAudio')).toHaveJSProperty('playbackRate',1);
 });
+
+test('Contra a corrente preserves the embedded audio without playing the separate track',async({page})=>{
+ const id='a9b80468f825f937';
+ await page.route('**/api/state',route=>route.fulfill({json:{films:[{id,title:'Contra a corrente',mode:'external',videoSilent:false,audio:'/media/'+id+'-audio.mp3',video:'/media/'+id+'-video.mp4'}]}}));
+ await page.route('**/media/**',route=>route.fulfill({status:404,body:''}));
+ await page.goto('/individual.html');
+ await page.getByRole('button',{name:'Assistir com áudio original: Contra a corrente'}).click();
+ await expect(page.locator('#individualVideo')).toBeVisible();
+ await expect(page.locator('#individualVideo')).toHaveJSProperty('muted',false);
+ await expect(page.locator('#individualVideo')).toHaveJSProperty('controls',true);
+ await expect(page.locator('#individualAudio')).toBeHidden();
+ await page.getByRole('button',{name:'Voltar à lista de curtas'}).click();
+ await page.getByRole('button',{name:'Ouvir audiodescrição: Contra a corrente'}).click();
+ await expect(page.locator('#individualAudio')).toBeVisible();
+ await expect(page.locator('#individualVideo')).toBeHidden();
+});
