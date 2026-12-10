@@ -16,6 +16,7 @@ VIDEO_TEMP_RESERVE=128*1024**2
 app=FastAPI(title='Sonora AD')
 UPLOAD_LOG=logging.getLogger('uvicorn.error')
 VIDEO_PROCESS_LOCK=asyncio.Lock()
+VIDEO_UPLOAD_COMMITTED={}
 PERSISTENCE=PersistentCatalog.from_env()
 try: films=json.loads((DATA/'films.json').read_text())
 except (OSError,ValueError): films=[]
@@ -330,6 +331,7 @@ async def upload(fid:str,kind:str,req:Request):
         except ValueError: raise HTTPException(400,'Tamanho de arquivo inválido.')
         if declared<0: raise HTTPException(400,'Tamanho de arquivo inválido.')
         if declared>limit: raise HTTPException(413,'Arquivo muito grande: máximo de 1 GB para vídeo e 30 MiB para MP3.')
+    video_generation=time.monotonic_ns() if kind=='video' else None
     UPLOAD_LOG.info('Upload iniciado: %s %s',fid,kind)
     with LOCK:
         f=next((f for f in films if f['id']==fid),None)
@@ -372,21 +374,31 @@ async def upload(fid:str,kind:str,req:Request):
                 raise HTTPException(422,'Contra a corrente: é necessário um MP4 com áudio AAC.')
         elif kind=='video' and f.get('mode')=='external':
             if not f.get('audio'): raise HTTPException(400,'Cadastre a audiodescrição antes do vídeo individual.')
-            silent=tmp.with_suffix('.silent.mp4')
-            try:
-                async with VIDEO_PROCESS_LOCK:
-                    output_limit=await asyncio.to_thread(PERSISTENCE.video_limit,size) if PERSISTENCE is not None else limit
-                    UPLOAD_LOG.info('Limite de vídeo processado: %s (%d bytes)',fid,output_limit)
-                    await asyncio.to_thread(prepare_individual_video,tmp,silent,output_limit)
-                UPLOAD_LOG.info('Vídeo processado: %s (%d bytes)',fid,silent.stat().st_size)
-                length=await asyncio.to_thread(duration,silent,'video')
-                if length is None or silent.stat().st_size>output_limit: raise HTTPException(422,'Vídeo sem áudio inválido ou muito grande.')
-                tmp.unlink(); silent.replace(tmp)
-            finally: silent.unlink(missing_ok=True)
+            output_limit=await asyncio.to_thread(PERSISTENCE.video_limit,size) if PERSISTENCE is not None else limit
+            # A compatible silent MP4 can be saved directly, even while another video is encoding.
+            length=await asyncio.to_thread(ready_silent_video,tmp) if size<=output_limit else None
+            if length is not None:
+                UPLOAD_LOG.info('Vídeo pronto, sem fila de conversão: %s (%d bytes)',fid,size)
+            else:
+                silent=tmp.with_suffix('.silent.mp4')
+                try:
+                    UPLOAD_LOG.info('Aguardando fila de conversão: %s',fid)
+                    async with VIDEO_PROCESS_LOCK:
+                        if VIDEO_UPLOAD_COMMITTED.get(fid,0)>video_generation:
+                            raise HTTPException(409,'Um envio mais recente já foi publicado.')
+                        UPLOAD_LOG.info('Limite de vídeo processado: %s (%d bytes)',fid,output_limit)
+                        await asyncio.to_thread(prepare_individual_video,tmp,silent,output_limit)
+                    UPLOAD_LOG.info('Vídeo processado: %s (%d bytes)',fid,silent.stat().st_size)
+                    length=await asyncio.to_thread(duration,silent,'video')
+                    if length is None or silent.stat().st_size>output_limit: raise HTTPException(422,'Vídeo sem áudio inválido ou muito grande.')
+                    tmp.unlink(); silent.replace(tmp)
+                finally: silent.unlink(missing_ok=True)
         else:
             length=await asyncio.to_thread(duration,tmp,kind)
             if length is None: raise HTTPException(422,'Arquivo de mídia inválido ou formato não suportado')
         with LOCK:
+            if video_generation is not None and VIDEO_UPLOAD_COMMITTED.get(fid,0)>video_generation:
+                raise HTTPException(409,'Um envio mais recente já foi publicado.')
             if state['film']==fid and not (kind=='video' and f.get('mode')=='external'): raise HTTPException(409,'Curta em exibição')
             if f not in films: raise HTTPException(404,'Curta removido durante o envio')
             updated=dict(f); updated[kind]='/media/'+name; updated[kind+'Duration']=length
@@ -396,6 +408,7 @@ async def upload(fid:str,kind:str,req:Request):
                 except PersistenceError: raise HTTPException(503,'Falha ao proteger a mídia. Tente novamente.')
             commit_films([updated if item is f else item for item in films])
             tmp.replace(DATA/name); f=updated
+            if video_generation is not None: VIDEO_UPLOAD_COMMITTED[fid]=video_generation
     except HTTPException as exc:
         UPLOAD_LOG.warning('Upload rejeitado: %s %s (%d) %s',fid,kind,exc.status_code,exc.detail)
         raise
@@ -413,9 +426,25 @@ def remove(fid:str,req:Request):
         f=next((f for f in films if f['id']==fid),None)
         if not f: raise HTTPException(404,'Curta inexistente')
         commit_films([item for item in films if item is not f])
+        VIDEO_UPLOAD_COMMITTED.pop(fid,None)
         for k in ('audio','video'):
             if f.get(k): (DATA/Path(f[k]).name).unlink(missing_ok=True)
     return {'ok':True}
+def ready_silent_video(path):
+    """Return duration only for a browser-compatible MP4 with exactly one video stream."""
+    try:
+        info=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(path)],timeout=15,stderr=subprocess.DEVNULL))
+        streams=info.get('streams',[])
+        fmt=info.get('format',{})
+        if len(streams)!=1 or streams[0].get('codec_type')!='video' or streams[0].get('codec_name')!='h264' or streams[0].get('pix_fmt')!='yuv420p':
+            return None
+        if 'mp4' not in fmt.get('format_name','').split(',') or fmt.get('tags',{}).get('major_brand','').strip()=='qt':
+            return None
+        value=float(fmt['duration'])
+        return round(value,3) if 0<value<=86400 else None
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
+        return None
+
 def has_aac_audio(path):
     try:
         info=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(path)],timeout=15,stderr=subprocess.DEVNULL))
