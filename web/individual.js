@@ -18,7 +18,9 @@ function source(f,k){const path=f[k],ext=k==='video'?'mp4':'mp3';if(typeof path!
 function select(f,k,button){
  stop();previous=button;panel.hidden=false;el('selectedTitle').textContent=f.title;
  el('synopsis').textContent=[f.introduction?.synopsis,f.introduction?.warning&&'Aviso de conteúdo: '+f.introduction.warning].filter(Boolean).join(' — ');
- if(k==='original'&&f.videoSilent===false){
+ const original=k==='original'&&f.videoSilent===false;
+ document.querySelector('label[for="individualRate"]').textContent=original?'Velocidade de reprodução':'Velocidade da audiodescrição';
+ if(original){
   paired=false;active=video;video.controls=true;video.muted=false;video.src=source(f,'video');video.hidden=false;
   el('mediaNote').textContent='Vídeo com o áudio original incorporado. A audiodescrição separada continua disponível no catálogo.';
   el('playerStatus').textContent='Use os controles do vídeo para iniciar.';
