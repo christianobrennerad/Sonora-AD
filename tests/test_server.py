@@ -330,3 +330,45 @@ def test_contra_corrente_preserves_embedded_audio(monkeypatch,tmp_path):
     response=c.put('/api/films/'+fid+'/video',content=b'test-media')
     assert response.status_code==422
     assert (tmp_path/(fid+'-video.mp4')).read_bytes()==b'test-media'
+
+
+def test_video_upload_one_gib_boundary_and_disk_guard(monkeypatch,tmp_path):
+    from types import SimpleNamespace
+    fid='1111111111111111'
+    monkeypatch.setattr(server,'films',[{'id':fid,'title':'Limite','mode':'integrated'}])
+    monkeypatch.setattr(server,'DATA',tmp_path)
+    monkeypatch.setattr(server,'PERSISTENCE',None)
+    monkeypatch.setattr(server,'auth',lambda req:None)
+    monkeypatch.setattr(server,'state',{'film':None})
+    assert server.MAX['video']==1024**3
+    assert server.MAX['audio']==30*1024**2
+    monkeypatch.setattr(server.shutil,'disk_usage',lambda path:SimpleNamespace(free=2*1024**3))
+    path='/api/films/'+fid+'/video'
+    # Exercise the declared-size boundary without allocating a GiB of test data.
+    assert c.put(path,headers={'content-length':str(1024**3+1)},content=b'test-media').status_code==413
+    assert c.put(path,headers={'content-length':str(1024**3)},content=b'test-media').status_code==200
+    monkeypatch.setattr(server.shutil,'disk_usage',lambda path:SimpleNamespace(free=1))
+    assert c.put(path,content=b'test-media').status_code==507
+    assert (tmp_path/(fid+'-video.mp4')).read_bytes()==b'test-media'
+
+
+def test_large_contra_corrente_conversion_keeps_audio(monkeypatch,tmp_path):
+    from types import SimpleNamespace
+    fid='a9b80468f825f937'
+    original={'id':fid,'title':'Contra a corrente','mode':'external','audio':'/media/'+fid+'-audio.mp3'}
+    monkeypatch.setattr(server,'films',[original])
+    monkeypatch.setattr(server,'DATA',tmp_path)
+    monkeypatch.setattr(server,'PERSISTENCE',None)
+    monkeypatch.setattr(server,'auth',lambda req:None)
+    monkeypatch.setattr(server,'state',{'film':None})
+    monkeypatch.setattr(server.shutil,'disk_usage',lambda path:SimpleNamespace(free=2*1024**3))
+    monkeypatch.setattr(server,'has_aac_audio',lambda path:True)
+    calls=[]
+    def convert(source,target,limit,preserve_audio=False):
+        calls.append(preserve_audio)
+        target.write_bytes(b'test-media')
+    monkeypatch.setattr(server,'prepare_individual_video',convert)
+    response=c.put('/api/films/'+fid+'/video',content=b'original incompatible video')
+    assert response.status_code==200
+    assert calls==[True]
+    assert response.json()['videoSilent'] is False
