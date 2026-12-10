@@ -345,10 +345,12 @@ async def upload(fid:str,kind:str,req:Request):
             silent=tmp.with_suffix('.silent.mp4')
             try:
                 async with VIDEO_PROCESS_LOCK:
-                    await asyncio.to_thread(prepare_individual_video,tmp,silent,30*1024**2 if PERSISTENCE is not None else limit)
+                    output_limit=await asyncio.to_thread(PERSISTENCE.video_limit,size) if PERSISTENCE is not None else limit
+                    UPLOAD_LOG.info('Limite de vídeo processado: %s (%d bytes)',fid,output_limit)
+                    await asyncio.to_thread(prepare_individual_video,tmp,silent,output_limit)
                 UPLOAD_LOG.info('Vídeo processado: %s (%d bytes)',fid,silent.stat().st_size)
                 length=await asyncio.to_thread(duration,silent,'video')
-                if length is None or silent.stat().st_size>(30*1024**2 if PERSISTENCE is not None else limit): raise HTTPException(422,'Vídeo sem áudio inválido ou muito grande.')
+                if length is None or silent.stat().st_size>output_limit: raise HTTPException(422,'Vídeo sem áudio inválido ou muito grande.')
                 tmp.unlink(); silent.replace(tmp)
             finally: silent.unlink(missing_ok=True)
         else:
