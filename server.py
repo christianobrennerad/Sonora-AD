@@ -340,7 +340,14 @@ async def upload(fid:str,kind:str,req:Request):
         UPLOAD_LOG.info('Upload recebido: %s %s (%d bytes)',fid,kind,size)
         import asyncio
         length=None
-        if kind=='video' and f.get('mode')=='external':
+        keep_original_audio = kind=='video' and fid=='a9b80468f825f937'
+        if keep_original_audio:
+            output_limit=await asyncio.to_thread(PERSISTENCE.video_limit,size) if PERSISTENCE is not None else limit
+            if size>output_limit: raise HTTPException(413,'Contra a corrente: envie um MP4 H.264 com áudio AAC dentro do limite de armazenamento, sem remover o som.')
+            length=await asyncio.to_thread(duration,tmp,'video')
+            if length is None or not await asyncio.to_thread(has_aac_audio,tmp):
+                raise HTTPException(422,'Contra a corrente: é necessário um MP4 H.264 com áudio AAC.')
+        elif kind=='video' and f.get('mode')=='external':
             if not f.get('audio'): raise HTTPException(400,'Cadastre a audiodescrição antes do vídeo individual.')
             silent=tmp.with_suffix('.silent.mp4')
             try:
@@ -360,7 +367,7 @@ async def upload(fid:str,kind:str,req:Request):
             if state['film']==fid and not (kind=='video' and f.get('mode')=='external'): raise HTTPException(409,'Curta em exibição')
             if f not in films: raise HTTPException(404,'Curta removido durante o envio')
             updated=dict(f); updated[kind]='/media/'+name; updated[kind+'Duration']=length
-            if kind=='video' and f.get('mode')=='external': updated['videoSilent']=True
+            if kind=='video' and f.get('mode')=='external': updated['videoSilent']=not keep_original_audio
             if PERSISTENCE is not None:
                 try: updated[kind+'Object']=PERSISTENCE.upload(name,tmp)
                 except PersistenceError: raise HTTPException(503,'Falha ao proteger a mídia. Tente novamente.')
@@ -386,6 +393,13 @@ def remove(fid:str,req:Request):
         for k in ('audio','video'):
             if f.get(k): (DATA/Path(f[k]).name).unlink(missing_ok=True)
     return {'ok':True}
+def has_aac_audio(path):
+    try:
+        info=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(path)],timeout=15,stderr=subprocess.DEVNULL))
+        return any(s.get('codec_type')=='audio' and s.get('codec_name')=='aac' for s in info.get('streams',[]))
+    except (OSError,ValueError,TypeError,subprocess.SubprocessError):
+        return False
+
 def prepare_individual_video(source,target,limit):
     # Prefer lossless remux; transcode only if incompatible or oversized.
     try:
